@@ -73,7 +73,7 @@ class RideLocationService : Service() {
                     isOnceLocation = false
                     isNeedAddress = false
                     isMockEnable = false
-                    httpTimeOut = 20000
+                    httpTimeOut = 20000L
                 })
                 startLocation()
             }

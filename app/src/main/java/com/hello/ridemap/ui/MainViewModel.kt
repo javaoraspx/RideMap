@@ -111,7 +111,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 }
             }
 
-            override fun onPoiItemSearched(poi: com.amap.api.services.poisearch.PoiItem?, rcode: Int) {
+            override fun onPoiItemSearched(poi: com.amap.api.services.core.PoiItem?, rcode: Int) {
                 _searching.value = false
             }
         })

@@ -21,7 +21,7 @@ data class RouteStepInfo(
 
 data class RouteInfo(
     val points: List<LatLng>,
-    val distanceMeters: Int,
-    val durationSeconds: Int,
+    val distanceMeters: Float,
+    val durationSeconds: Long,
     val steps: List<RouteStepInfo>
 )

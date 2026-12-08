@@ -84,7 +84,6 @@ class RideFragment : Fragment() {
             isZoomGesturesEnabled = false
             isRotateGesturesEnabled = false
             isTiltGesturesEnabled = false
-            isDoubleTapZoomEnabled = false
         }
         mainMap.moveCamera(CameraUpdateFactory.zoomTo(15f))
     }

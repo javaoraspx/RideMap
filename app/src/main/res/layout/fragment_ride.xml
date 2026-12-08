@@ -46,7 +46,7 @@
             android:layout_height="40dp"
             android:background="?attr/selectableItemBackgroundBorderless"
             android:contentDescription="定位"
-            android:src="@android:drawable/ic_menu_mylocation" />
+            android:src="@drawable/ic_locate" />
     </LinearLayout>
 
     <!-- 搜索结果 -->
