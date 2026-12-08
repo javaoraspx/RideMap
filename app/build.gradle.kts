@@ -23,10 +23,10 @@ val keystorePath = secret("KEYSTORE_FILE")
 val keystorePassword = secret("KEYSTORE_PASSWORD")
 val keyAliasName = secret("KEY_ALIAS").ifBlank { "ridemap" }
 // 该 keystore 的 storePassword 与 keyPassword 相同；Secret 缺失时回退到 storePassword
-val keyPassword = secret("KEY_PASSWORD").ifBlank { keystorePassword }
+val signKeyPassword = secret("KEY_PASSWORD").ifBlank { keystorePassword }
 val hasReleaseKeystore = keystorePath.isNotBlank() && rootProject.file(keystorePath).exists()
 
-logger.lifecycle("Signing diag: keystoreFile=${keystorePath.isNotBlank()} storePw=${keystorePassword.isNotBlank()} alias=${keyAliasName.isNotBlank()} keyPw=${keyPassword.isNotBlank()}")
+logger.lifecycle("Signing diag: keystoreFile=${keystorePath.isNotBlank()} storePw=${keystorePassword.isNotBlank()} alias=${keyAliasName.isNotBlank()} keyPw=${signKeyPassword.isNotBlank()}")
 
 android {
     namespace = "com.hello.ridemap"
@@ -48,13 +48,11 @@ android {
     }
 
     signingConfigs {
-        if (hasReleaseKeystore) {
-            create("release") {
-                storeFile = rootProject.file(keystorePath)
-                storePassword = keystorePassword
-                keyAlias = keyAliasName
-                keyPassword = keyPassword
-            }
+        create("release") {
+            storeFile = rootProject.file(keystorePath)
+            storePassword = keystorePassword
+            keyAlias = keyAliasName
+            keyPassword = signKeyPassword
         }
     }
 
@@ -66,7 +64,7 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
-            if (hasReleaseKeystore) signingConfig = signingConfigs.getByName("release")
+            signingConfig = signingConfigs.getByName("release")
         }
     }
 
