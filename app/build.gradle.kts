@@ -21,8 +21,9 @@ fun secret(key: String): String =
 val amapKey = secret("AMAP_KEY")
 val keystorePath = secret("KEYSTORE_FILE")
 val keystorePassword = secret("KEYSTORE_PASSWORD")
-val keyAliasName = secret("KEY_ALIAS")
-val keyPassword = secret("KEY_PASSWORD")
+val keyAliasName = secret("KEY_ALIAS").ifBlank { "ridemap" }
+// 该 keystore 的 storePassword 与 keyPassword 相同；Secret 缺失时回退到 storePassword
+val keyPassword = secret("KEY_PASSWORD").ifBlank { keystorePassword }
 val hasReleaseKeystore = keystorePath.isNotBlank() && rootProject.file(keystorePath).exists()
 
 android {
