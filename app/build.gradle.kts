@@ -13,9 +13,9 @@ val localProps = Properties().apply {
     if (f.exists()) f.inputStream().use { load(it) }
 }
 fun secret(key: String): String =
-    localProps.getProperty(key)
-        ?: project.findProperty(key)?.toString()
-        ?: System.getenv(key)
+    System.getenv(key)?.takeIf { it.isNotBlank() }
+        ?: localProps.getProperty(key)?.takeIf { it.isNotBlank() }
+        ?: project.findProperty(key)?.toString()?.takeIf { it.isNotBlank() }
         ?: ""
 
 val amapKey = secret("AMAP_KEY")
@@ -25,6 +25,8 @@ val keyAliasName = secret("KEY_ALIAS").ifBlank { "ridemap" }
 // 该 keystore 的 storePassword 与 keyPassword 相同；Secret 缺失时回退到 storePassword
 val keyPassword = secret("KEY_PASSWORD").ifBlank { keystorePassword }
 val hasReleaseKeystore = keystorePath.isNotBlank() && rootProject.file(keystorePath).exists()
+
+logger.lifecycle("Signing diag: keystoreFile=${keystorePath.isNotBlank()} storePw=${keystorePassword.isNotBlank()} alias=${keyAliasName.isNotBlank()} keyPw=${keyPassword.isNotBlank()}")
 
 android {
     namespace = "com.hello.ridemap"
