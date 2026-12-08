@@ -1,6 +1,10 @@
 package com.hello.ridemap.ui
 
+import android.content.Intent
+import android.net.Uri
+import android.os.Build
 import android.os.Bundle
+import android.provider.Settings
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
@@ -24,7 +28,11 @@ import com.hello.ridemap.R
 import com.hello.ridemap.databinding.FragmentRideBinding
 import com.hello.ridemap.location.RideLocationService
 import com.hello.ridemap.util.GeoUtils
+import com.hello.ridemap.util.checkForUpdate
+import com.hello.ridemap.util.downloadApk
+import com.hello.ridemap.util.isNewerVersion
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 class RideFragment : Fragment() {
 
@@ -128,6 +136,51 @@ class RideFragment : Fragment() {
             viewModel.currentLatLng.value?.let {
                 mainMap.animateCamera(CameraUpdateFactory.newLatLngZoom(it, 16f))
             }
+        }
+
+        binding.btnCheckUpdate.setOnClickListener { checkUpdate() }
+    }
+
+    private fun checkUpdate() {
+        binding.btnCheckUpdate.isEnabled = false
+        binding.btnCheckUpdate.text = getString(R.string.checking_update)
+        viewLifecycleOwner.lifecycleScope.launch {
+            val update = checkForUpdate()
+            withContext(kotlinx.coroutines.Dispatchers.Main) {
+                binding.btnCheckUpdate.isEnabled = true
+                binding.btnCheckUpdate.setText(R.string.check_update)
+                if (update == null) {
+                    Toast.makeText(requireContext(), R.string.update_check_failed, Toast.LENGTH_SHORT).show()
+                    return@withContext
+                }
+                val currentVersion = try {
+                    @Suppress("DEPRECATION")
+                    requireContext().packageManager.getPackageInfo(requireContext().packageName, 0).versionName ?: "1.0.0"
+                } catch (_: Exception) {
+                    "1.0.0"
+                }
+                if (isNewerVersion(update.versionName, currentVersion)) {
+                    androidx.appcompat.app.AlertDialog.Builder(requireContext())
+                        .setTitle(getString(R.string.update_available, update.tag))
+                        .setMessage(update.notes.ifBlank { "发现新版本，是否下载安装？" })
+                        .setPositiveButton(R.string.update_confirm) { _, _ ->
+                            ensureInstallPermission()
+                            downloadApk(requireContext(), update)
+                        }
+                        .setNegativeButton(android.R.string.cancel, null)
+                        .show()
+                } else {
+                    Toast.makeText(requireContext(), R.string.update_latest, Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+    }
+
+    /** Android 8+ 需要授予安装未知来源应用权限 */
+    private fun ensureInstallPermission() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !requireContext().packageManager.canRequestPackageInstalls()) {
+            Toast.makeText(requireContext(), R.string.need_install_permission, Toast.LENGTH_LONG).show()
+            startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${requireContext().packageName}")))
         }
     }
 
