@@ -54,7 +54,24 @@ jobs:
           fi
           echo "local.properties written (AMAP_KEY set: $([ -n "${AMAP_KEY:-}" ] && echo yes || echo no))."
 
+      - name: Diagnose signing config
+        env:
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          echo "KEYSTORE_PASSWORD empty? $([ -z "${KEYSTORE_PASSWORD:-}" ] && echo YES || echo no)"
+          echo "KEY_ALIAS empty?        $([ -z "${KEY_ALIAS:-}" ] && echo YES || echo no)"
+          echo "KEY_PASSWORD empty?     $([ -z "${KEY_PASSWORD:-}" ] && echo YES || echo no)"
+          echo "--- local.properties keys present ---"
+          sed 's/=.*/=<set>/' local.properties
+
       - name: Build release APK
+        env:
+          AMAP_KEY: ${{ secrets.AMAP_KEY }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: gradle assembleRelease --no-daemon --stacktrace
 
       - name: Upload APK
