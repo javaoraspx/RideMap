@@ -47,9 +47,24 @@ base64 -w0 keys/ridemap-release.jks
 
 1. 把代码推送到 `main` 分支。
 2. 打开仓库 **Actions** 页 → 选择 **Build RideMap APK** → **Run workflow**。
-3. 编译完成后，在本次运行的 Artifacts 中下载 `ridemap-release`，解压得到 APK。
+3. 编译完成后有两处可拿 APK：
+   - **Releases 页**：自动创建 `v1.0.<构建号>` 的 Release，APK 直接挂在下面（App 内「检查更新」读取的就是这里）。
+   - **Artifacts**：本次运行的 `ridemap-release`。
 
 前期仅支持手动触发，不会因 push 自动编译，节省 Actions 资源。
+
+### 仓库需设为 Public（检查更新依赖此项）
+
+App 的「检查更新」会匿名访问本仓库的 Releases API 与 APK 直链。**私有仓库匿名访问会被拒绝**，因此需到 **Settings → General → Danger Zone → Change repository visibility → Public**。高德 Key 与签名密码都在 Secrets 中，公开仓库不会泄露它们。
+
+---
+
+## 四、检查更新
+
+- 主界面右侧面板的「检查更新」按钮：仅请求 GitHub Releases API（几 KB）比对版本号，**不下载 APK**。
+- 若发现新版本，弹窗显示版本与更新说明，点「下载并安装」后用系统下载器下载 APK（约 190MB），完成后点通知栏提示安装。
+- 首次安装需允许「安装未知来源应用」，App 会引导到系统设置页。
+- 版本命名规则：`v1.0.<构建号>`，构建号即 Actions 运行序号；版本号更大者视为更新。
 
 ---
 
