@@ -94,14 +94,14 @@ class RideFragment : Fragment() {
                     val here = LatLng(loc.latitude, loc.longitude)
                     mainMap.animateCamera(CameraUpdateFactory.newLatLngZoom(here, 16f))
                     updateCurrentMarker(here)
-                    viewModel.setCurrentLocation(here)
+                    viewModel.setCurrentLocation(here, loc.city ?: "")
                     client.stopLocation()
                 }
             })
             client.setLocationOption(AMapLocationClientOption().apply {
                 locationMode = AMapLocationClientOption.AMapLocationMode.Hight_Accuracy
                 isOnceLocation = true
-                isNeedAddress = false
+                isNeedAddress = true
             })
             client.startLocation()
         } catch (_: Exception) {

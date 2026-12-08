@@ -37,7 +37,8 @@ data class LocationSample(
     val altitude: Double,
     val time: Long,
     val errorCode: Int,
-    val errorInfo: String
+    val errorInfo: String,
+    val city: String = ""
 )
 
 /** 前台定位服务：保证骑行过程中持续采集定位点 */
@@ -55,7 +56,8 @@ class RideLocationService : Service() {
                 altitude = loc.altitude,
                 time = loc.time,
                 errorCode = loc.errorCode,
-                errorInfo = loc.errorInfo ?: ""
+                errorInfo = loc.errorInfo ?: "",
+                city = loc.city ?: ""
             )
         )
     }
@@ -71,7 +73,7 @@ class RideLocationService : Service() {
                     locationMode = AMapLocationClientOption.AMapLocationMode.Hight_Accuracy
                     interval = 1500L
                     isOnceLocation = false
-                    isNeedAddress = false
+                    isNeedAddress = true
                     isMockEnable = false
                     httpTimeOut = 20000L
                 })

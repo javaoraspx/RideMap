@@ -45,6 +45,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val _currentLatLng = MutableStateFlow<LatLng?>(null)
     val currentLatLng: StateFlow<LatLng?> = _currentLatLng.asStateFlow()
 
+    private val _currentCity = MutableStateFlow("")
+    val currentCity: StateFlow<String> = _currentCity.asStateFlow()
+
     private val _speed = MutableStateFlow(0f)
     val speed: StateFlow<Float> = _speed.asStateFlow()
 
@@ -85,9 +88,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val text = keyword.trim()
         if (text.isEmpty()) return
         _searching.value = true
-        val query = PoiSearch.Query(text, "", "")
+        val city = _currentCity.value
+        val query = PoiSearch.Query(text, "", city)
         query.pageSize = 20
         query.pageNum = 0
+        query.cityLimit = city.isNotBlank()
         val search = PoiSearch(getApplication(), query)
         search.setOnPoiSearchListener(object : PoiSearch.OnPoiSearchListener {
             override fun onPoiSearched(result: PoiResult?, rcode: Int) {
@@ -122,9 +127,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         _poiList.value = emptyList()
     }
 
-    /** 由界面单次定位结果设置当前位置，作为骑行路线起点 */
-    fun setCurrentLocation(latLng: LatLng) {
+    /** 由界面单次定位结果设置当前位置，作为骑行路线起点与搜索城市 */
+    fun setCurrentLocation(latLng: LatLng, city: String = "") {
         _currentLatLng.value = latLng
+        if (city.isNotBlank()) _currentCity.value = city
     }
 
     fun delete(record: com.hello.ridemap.model.RideRecord) {
@@ -261,6 +267,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
         val here = LatLng(sample.lat, sample.lng)
         _currentLatLng.value = here
+        if (sample.city.isNotBlank()) _currentCity.value = sample.city
 
         if (!_riding.value) return
 
