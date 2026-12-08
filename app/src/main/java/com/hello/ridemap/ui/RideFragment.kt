@@ -532,7 +532,11 @@ class RideFragment : Fragment(), LocationSource {
         var accumulated = 0.0
         var previous: LatLng? = null
         for (point in points) {
-            val prev = previous ?: run { previous = point; continue }
+            val prev = previous
+            if (prev == null) {
+                previous = point
+                continue
+            }
             accumulated += GeoUtils.distance(
                 prev.latitude, prev.longitude, point.latitude, point.longitude
             )
