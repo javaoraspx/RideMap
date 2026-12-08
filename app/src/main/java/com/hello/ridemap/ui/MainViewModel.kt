@@ -122,6 +122,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         _poiList.value = emptyList()
     }
 
+    /** 由界面单次定位结果设置当前位置，作为骑行路线起点 */
+    fun setCurrentLocation(latLng: LatLng) {
+        _currentLatLng.value = latLng
+    }
+
     fun delete(record: com.hello.ridemap.model.RideRecord) {
         viewModelScope.launch { repository.delete(record) }
     }

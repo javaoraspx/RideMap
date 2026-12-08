@@ -32,4 +32,17 @@
     <string name="update_latest">已是最新版本</string>
     <string name="update_check_failed">检查更新失败，请检查网络</string>
     <string name="need_install_permission">请允许安装未知来源应用</string>
+    <string name="settings">设置</string>
+    <string name="amap_key_title">高德地图 Key</string>
+    <string name="amap_key_hint">粘贴在高德开放平台申请的 Key</string>
+    <string name="save">保存</string>
+    <string name="key_saved_restart">已保存，重启应用后生效</string>
+    <string name="app_info">应用信息（申请 Key 时填写）</string>
+    <string name="package_name">包名</string>
+    <string name="sha1">发布版 SHA1</string>
+    <string name="copy">复制</string>
+    <string name="copied">已复制</string>
+    <string name="key_missing_title">需要配置高德 Key</string>
+    <string name="key_missing_msg">首次使用请在设置中填写高德地图 Key（需在高德开放平台用下方包名和 SHA1 申请）。</string>
+    <string name="open_settings">去设置</string>
 </resources>

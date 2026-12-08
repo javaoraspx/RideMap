@@ -4,14 +4,17 @@ import android.Manifest
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
+import android.content.Intent
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.ViewModelProvider
 import com.hello.ridemap.databinding.ActivityMainBinding
 import com.hello.ridemap.ui.MainViewModel
 import com.hello.ridemap.ui.RideFragment
+import com.hello.ridemap.util.AmapKeyStore
 
 class MainActivity : AppCompatActivity() {
 
@@ -39,6 +42,20 @@ class MainActivity : AppCompatActivity() {
         }
 
         requestPermissionsIfNeeded()
+        checkAmapKey()
+    }
+
+    private fun checkAmapKey() {
+        if (!AmapKeyStore.hasKey(this)) {
+            AlertDialog.Builder(this)
+                .setTitle(R.string.key_missing_title)
+                .setMessage(R.string.key_missing_msg)
+                .setPositiveButton(R.string.open_settings) { _, _ ->
+                    startActivity(Intent(this, SettingsActivity::class.java))
+                }
+                .setCancelable(false)
+                .show()
+        }
     }
 
     private fun requestPermissionsIfNeeded() {

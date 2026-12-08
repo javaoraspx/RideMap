@@ -23,10 +23,6 @@
         android:theme="@style/Theme.RideMap"
         android:usesCleartextTraffic="true">
 
-        <meta-data
-            android:name="com.amap.api.v2.apikey"
-            android:value="${AMAP_KEY}" />
-
         <activity
             android:name=".MainActivity"
             android:exported="true"
@@ -36,6 +32,11 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <activity
+            android:name=".SettingsActivity"
+            android:exported="false"
+            android:windowSoftInputMode="adjustResize" />
 
         <service
             android:name=".location.RideLocationService"

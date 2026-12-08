@@ -18,7 +18,10 @@ fun secret(key: String): String =
         ?: project.findProperty(key)?.toString()?.takeIf { it.isNotBlank() }
         ?: ""
 
-val amapKey = secret("AMAP_KEY")
+// 高德 Key 改为 App 内设置页运行时配置，APK 不再注入 Key
+// 版本与 Release tag(v1.0.<构建号>) 统一，修复检查更新误报
+val buildNumber = (System.getenv("BUILD_NUMBER") ?: "1").toIntOrNull() ?: 1
+val appVersionName = "1.0.$buildNumber"
 val keystorePath = secret("KEYSTORE_FILE")
 val keystorePassword = secret("KEYSTORE_PASSWORD")
 val keyAliasName = secret("KEY_ALIAS").ifBlank { "ridemap" }
@@ -36,15 +39,13 @@ android {
         applicationId = "com.hello.ridemap"
         minSdk = 24
         targetSdk = 35
-        versionCode = 1
-        versionName = "1.0.0"
+        versionCode = buildNumber
+        versionName = appVersionName
 
-        // 高德 10.x+ 仅提供 armeabi-v7a / arm64-v8a
+        // 仅保留 arm64-v8a：现代真机均支持，显著减小 APK 体积
         ndk {
-            abiFilters += listOf("armeabi-v7a", "arm64-v8a")
+            abiFilters += listOf("arm64-v8a")
         }
-
-        manifestPlaceholders["AMAP_KEY"] = amapKey
     }
 
     signingConfigs {
@@ -77,6 +78,14 @@ android {
     }
     buildFeatures {
         viewBinding = true
+    }
+
+    // APK 文件名带版本号，如 RideMap-v1.0.9.apk
+    applicationVariants.all {
+        outputs.all {
+            val output = this as com.android.build.gradle.internal.api.BaseVariantOutputImpl
+            output.outputFileName = "RideMap-v$appVersionName.apk"
+        }
     }
 }
 

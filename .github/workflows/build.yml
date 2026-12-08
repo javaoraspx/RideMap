@@ -33,16 +33,13 @@ jobs:
 
       - name: Inject secrets into local.properties
         env:
-          AMAP_KEY: ${{ secrets.AMAP_KEY }}
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
           set -euo pipefail
-          {
-            echo "AMAP_KEY=${AMAP_KEY:-}"
-          } > local.properties
+          : > local.properties
           if [ -n "${KEYSTORE_BASE64:-}" ]; then
             echo "$KEYSTORE_BASE64" | base64 -d > app/release.jks
             {
@@ -55,7 +52,7 @@ jobs:
           else
             echo "WARNING: KEYSTORE_BASE64 not set, release APK will be unsigned."
           fi
-          echo "local.properties written (AMAP_KEY set: $([ -n "${AMAP_KEY:-}" ] && echo yes || echo no))."
+          echo "local.properties written (AMAP_KEY no longer needed - configured in app settings)."
 
       - name: Diagnose signing config
         env:
@@ -71,7 +68,7 @@ jobs:
 
       - name: Build release APK
         env:
-          AMAP_KEY: ${{ secrets.AMAP_KEY }}
+          BUILD_NUMBER: ${{ github.run_number }}
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}

@@ -8,16 +8,16 @@
 
 ---
 
-## 一、申请高德 Key
+## 一、高德 Key（在 App 设置页填写，APK 不含 Key）
 
-在高德开放平台（https://console.amap.com）创建应用，添加 **Android 平台 SDK** Key：
+安装后首次打开会引导进入**设置页**填写高德 Key。设置页同时显示**包名**和**发布版 SHA1**，可一键复制，直接用于高德开放平台（https://console.amap.com）申请 Key：
 
-| 字段 | 值 |
+| 字段 | 值（设置页内可直接复制） |
 |---|---|
 | Package | `com.hello.ridemap` |
-| 发布版 SHA1 | `30:6D:3F:44:3E:6A:94:73:56:16:9D:F2:89:FE:67:A5:DD:F3:3B:D7` |
+| 发布版 SHA1 | 由当前安装包的签名证书实时计算 |
 
-该 SHA1 来自本仓库约定的专用发布签名证书（见下方第三节）。
+申请时需勾选服务：**Android 平台 SDK**（地图/定位/搜索）。保存 Key 后重启生效，Key 仅存在本机，不再编进 APK。
 
 ---
 
@@ -27,11 +27,12 @@
 
 | Secret 名称 | 值 | 说明 |
 |---|---|---|
-| `AMAP_KEY` | 你在高德申请的 Key | 必填，否则地图无法显示 |
 | `KEYSTORE_BASE64` | 见下方命令生成 | 必填，用于 release 签名 |
 | `KEYSTORE_PASSWORD` | 见 `keys/keystore-info.txt`（本地） | 签名库密码 |
 | `KEY_ALIAS` | `ridemap` | 签名别名 |
 | `KEY_PASSWORD` | 见 `keys/keystore-info.txt`（本地） | 签名密码 |
+
+> 高德 Key 不再作为 Secret，改在 App 设置页填写。旧的 `AMAP_KEY` Secret 可删除。
 
 生成 `KEYSTORE_BASE64`（在你本地项目根目录执行，勿提交生成物）：
 
@@ -62,9 +63,10 @@ App 的「检查更新」会匿名访问本仓库的 Releases API 与 APK 直链
 ## 四、检查更新
 
 - 主界面右侧面板的「检查更新」按钮：仅请求 GitHub Releases API（几 KB）比对版本号，**不下载 APK**。
-- 若发现新版本，弹窗显示版本与更新说明，点「下载并安装」后用系统下载器下载 APK（约 190MB），完成后点通知栏提示安装。
+- 若发现新版本，弹窗显示版本与更新说明，点「下载并安装」后用系统下载器下载 APK，完成后点通知栏提示安装。
 - 首次安装需允许「安装未知来源应用」，App 会引导到系统设置页。
-- 版本命名规则：`v1.0.<构建号>`，构建号即 Actions 运行序号；版本号更大者视为更新。
+- 版本命名规则：`v1.0.<构建号>`，App 的 versionName 与 Release tag 一致（均取构建号），版本号更大者视为更新。
+- 仅保留 `arm64-v8a` 架构（现代真机均支持），APK 体积较双架构明显减小。
 
 ---
 

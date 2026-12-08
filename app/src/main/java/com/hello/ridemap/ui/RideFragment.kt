@@ -15,6 +15,9 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.recyclerview.widget.LinearLayoutManager
+import com.amap.api.location.AMapLocationClient
+import com.amap.api.location.AMapLocationClientOption
+import com.amap.api.location.AMapLocationListener
 import com.amap.api.maps.AMap
 import com.amap.api.maps.CameraUpdateFactory
 import com.amap.api.maps.model.BitmapDescriptorFactory
@@ -48,6 +51,7 @@ class RideFragment : Fragment() {
     private var overviewRouteLine: Polyline? = null
     private var mainMarker: Marker? = null
     private var overviewMarker: Marker? = null
+    private var oneShotLocationClient: AMapLocationClient? = null
 
     private val poiAdapter = PoiAdapter { place ->
         viewModel.selectDestination(place)
@@ -77,6 +81,39 @@ class RideFragment : Fragment() {
         setupMaps()
         setupViews()
         observeState()
+        locateOnce()
+    }
+
+    /** 进入界面先做一次定位，把地图移到当前位置 */
+    private fun locateOnce() {
+        try {
+            val client = AMapLocationClient(requireContext().applicationContext)
+            oneShotLocationClient = client
+            client.setLocationListener(AMapLocationListener { loc ->
+                if (loc != null && loc.errorCode == 0) {
+                    val here = LatLng(loc.latitude, loc.longitude)
+                    mainMap.animateCamera(CameraUpdateFactory.newLatLngZoom(here, 16f))
+                    updateCurrentMarker(here)
+                    viewModel.setCurrentLocation(here)
+                    client.stopLocation()
+                }
+            })
+            client.setLocationOption(AMapLocationClientOption().apply {
+                locationMode = AMapLocationClientOption.AMapLocationMode.Hight_Accuracy
+                isOnceLocation = true
+                isNeedAddress = false
+            })
+            client.startLocation()
+        } catch (_: Exception) {
+        }
+    }
+
+    override fun onDestroy() {
+        oneShotLocationClient?.let {
+            try { it.stopLocation(); it.onDestroy() } catch (_: Exception) {}
+        }
+        oneShotLocationClient = null
+        super.onDestroy()
     }
 
     private fun setupMaps() {
@@ -101,14 +138,19 @@ class RideFragment : Fragment() {
         binding.recyclerPoi.adapter = poiAdapter
         binding.recyclerPoi.visibility = View.GONE
 
-        binding.btnSearch.setOnClickListener {
+        fun doSearch() {
             val keyword = binding.editSearch.text?.toString()?.trim().orEmpty()
             if (keyword.isEmpty()) {
                 Toast.makeText(requireContext(), "请输入目的地名称", Toast.LENGTH_SHORT).show()
-                return@setOnClickListener
+                return
             }
             viewModel.search(keyword)
             binding.recyclerPoi.visibility = View.VISIBLE
+        }
+        binding.btnSearch.setOnClickListener { doSearch() }
+        binding.editSearch.setOnEditorActionListener { _, _, _ ->
+            doSearch()
+            true
         }
 
         binding.btnHistory.setOnClickListener {
@@ -122,13 +164,9 @@ class RideFragment : Fragment() {
             if (viewModel.riding.value) {
                 viewModel.stopRide()
                 RideLocationService.stop(requireContext())
-                binding.btnRide.setText(R.string.start_ride)
             } else {
                 viewModel.startRide()
-                if (viewModel.riding.value) {
-                    RideLocationService.start(requireContext())
-                    binding.btnRide.setText(R.string.stop_ride)
-                }
+                if (viewModel.riding.value) RideLocationService.start(requireContext())
             }
         }
 
@@ -139,16 +177,18 @@ class RideFragment : Fragment() {
         }
 
         binding.btnCheckUpdate.setOnClickListener { checkUpdate() }
+
+        binding.btnSettings.setOnClickListener {
+            startActivity(Intent(requireContext(), com.hello.ridemap.SettingsActivity::class.java))
+        }
     }
 
     private fun checkUpdate() {
         binding.btnCheckUpdate.isEnabled = false
-        binding.btnCheckUpdate.text = getString(R.string.checking_update)
         viewLifecycleOwner.lifecycleScope.launch {
             val update = checkForUpdate()
             withContext(kotlinx.coroutines.Dispatchers.Main) {
                 binding.btnCheckUpdate.isEnabled = true
-                binding.btnCheckUpdate.setText(R.string.check_update)
                 if (update == null) {
                     Toast.makeText(requireContext(), R.string.update_check_failed, Toast.LENGTH_SHORT).show()
                     return@withContext
@@ -231,8 +271,9 @@ class RideFragment : Fragment() {
                 }
                 launch {
                     viewModel.riding.collect { riding ->
-                        binding.btnRide.setText(
-                            if (riding) R.string.stop_ride else R.string.start_ride
+                        binding.btnRide.setImageResource(
+                            if (riding) com.hello.ridemap.R.drawable.ic_stop
+                            else com.hello.ridemap.R.drawable.ic_play
                         )
                     }
                 }
