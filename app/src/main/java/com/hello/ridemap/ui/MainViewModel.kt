@@ -83,6 +83,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val _remainMeters = MutableStateFlow(0.0)
     val remainMeters: StateFlow<Double> = _remainMeters.asStateFlow()
 
+    /** 平均速度 km/h */
+    private val _avgSpeed = MutableStateFlow(0f)
+    val avgSpeed: StateFlow<Float> = _avgSpeed.asStateFlow()
+
+    /** 定位精度差，需要提示到室外 */
+    private val _poorGps = MutableStateFlow(false)
+    val poorGps: StateFlow<Boolean> = _poorGps.asStateFlow()
+
     private val _toast = MutableSharedFlow<String>(extraBufferCapacity = 8)
     val toast: SharedFlow<String> = _toast.asSharedFlow()
 
@@ -238,6 +246,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         lastSample = null
         smoothedSpeed = 0f
         _speed.value = 0f
+        _avgSpeed.value = 0f
+        _poorGps.value = false
         _durationSeconds.value = 0L
         _distanceMeters.value = 0.0
         _route.value?.let {
@@ -304,6 +314,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         _currentLatLng.value = here
         if (sample.city.isNotBlank()) _currentCity.value = sample.city
         _bearing.value = sample.bearing
+        _poorGps.value = sample.accuracy > 60f
 
         if (!_riding.value) return
 
@@ -324,6 +335,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val speedKmh = (sample.speed * 3.6f).coerceIn(0f, 120f)
         smoothedSpeed = if (smoothedSpeed == 0f) speedKmh else smoothedSpeed * 0.7f + speedKmh * 0.3f
         _speed.value = smoothedSpeed
+        val elapsedSec = _durationSeconds.value
+        if (elapsedSec > 0) {
+            _avgSpeed.value = (_distanceMeters.value / elapsedSec * 3.6).toFloat()
+        }
 
         trackPoints.add(
             TrackPoint(

@@ -13,7 +13,6 @@
 
     <!-- ==================== 规划态 UI ==================== -->
 
-    <!-- 顶部搜索栏 -->
     <com.google.android.material.card.MaterialCardView
         android:id="@+id/searchCard"
         android:layout_width="match_parent"
@@ -82,7 +81,6 @@
         </LinearLayout>
     </com.google.android.material.card.MaterialCardView>
 
-    <!-- 搜索结果 -->
     <androidx.recyclerview.widget.RecyclerView
         android:id="@+id/recyclerPoi"
         android:layout_width="match_parent"
@@ -95,7 +93,6 @@
         android:elevation="8dp"
         android:visibility="gone" />
 
-    <!-- 右上角全程预览（可在设置关闭） -->
     <com.google.android.material.card.MaterialCardView
         android:id="@+id/overviewCard"
         android:layout_width="132dp"
@@ -132,7 +129,6 @@
         </LinearLayout>
     </com.google.android.material.card.MaterialCardView>
 
-    <!-- 右侧紧凑数据面板 -->
     <com.google.android.material.card.MaterialCardView
         android:id="@+id/dataCard"
         android:layout_width="120dp"
@@ -235,7 +231,6 @@
         </LinearLayout>
     </com.google.android.material.card.MaterialCardView>
 
-    <!-- 规划态底部条：路线状态 + 开始骑行 -->
     <com.google.android.material.card.MaterialCardView
         android:id="@+id/planBottomBar"
         android:layout_width="match_parent"
@@ -282,16 +277,16 @@
 
     <!-- ==================== 导航态 UI（骑行中） ==================== -->
 
-    <!-- 顶部转向指令卡：大箭头 + 距离 + 动作 + 下一步 -->
+    <!-- 顶部状态卡：转向指令 / 定位提示 -->
     <com.google.android.material.card.MaterialCardView
-        android:id="@+id/navHeaderCard"
+        android:id="@+id/navStatusCard"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginStart="12dp"
         android:layout_marginTop="12dp"
         android:layout_marginEnd="12dp"
         android:visibility="gone"
-        app:cardCornerRadius="20dp"
+        app:cardCornerRadius="22dp"
         app:cardElevation="12dp"
         app:cardBackgroundColor="@color/nav_panel_bg"
         app:strokeColor="@color/nav_panel_stroke"
@@ -305,86 +300,272 @@
             android:padding="14dp">
 
             <ImageView
-                android:id="@+id/ivManeuver"
-                android:layout_width="60dp"
-                android:layout_height="60dp"
+                android:id="@+id/ivNavStatusIcon"
+                android:layout_width="52dp"
+                android:layout_height="52dp"
                 android:src="@drawable/ic_nav_arrow"
                 app:tint="@color/nav_accent" />
 
-            <LinearLayout
+            <TextView
+                android:id="@+id/tvNavStatus"
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_marginStart="12dp"
                 android:layout_weight="1"
+                android:maxLines="2"
+                android:text=""
+                android:textColor="@color/nav_text"
+                android:textSize="24sp"
+                android:textStyle="bold" />
+
+            <ImageButton
+                android:id="@+id/btnMute"
+                android:layout_width="40dp"
+                android:layout_height="40dp"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:contentDescription="语音播报"
+                android:src="@drawable/ic_volume"
+                app:tint="@color/nav_text" />
+        </LinearLayout>
+    </com.google.android.material.card.MaterialCardView>
+
+    <!-- 数据胶囊：速度 / 均速 / 已骑行 / 已用时 -->
+    <com.google.android.material.card.MaterialCardView
+        android:id="@+id/navStatsBar"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginStart="12dp"
+        android:layout_marginTop="92dp"
+        android:layout_marginEnd="12dp"
+        android:visibility="gone"
+        app:cardCornerRadius="24dp"
+        app:cardElevation="10dp"
+        app:cardBackgroundColor="@color/nav_panel_bg"
+        app:strokeColor="@color/nav_panel_stroke"
+        app:strokeWidth="1dp">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:padding="8dp">
+
+            <LinearLayout
+                android:layout_width="64dp"
+                android:layout_height="64dp"
+                android:background="@drawable/bg_speed_circle"
+                android:gravity="center"
                 android:orientation="vertical">
 
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:baselineAligned="false"
-                    android:orientation="horizontal">
-
-                    <TextView
-                        android:id="@+id/tvManeuverDistance"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="—"
-                        android:textColor="@color/nav_text"
-                        android:textSize="34sp"
-                        android:textStyle="bold" />
-
-                    <TextView
-                        android:id="@+id/tvManeuverUnit"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_gravity="bottom"
-                        android:layout_marginStart="4dp"
-                        android:layout_marginBottom="6dp"
-                        android:text="@string/meter"
-                        android:textColor="@color/nav_text_secondary"
-                        android:textSize="16sp" />
-                </LinearLayout>
-
                 <TextView
-                    android:id="@+id/tvManeuverAction"
-                    android:layout_width="match_parent"
+                    android:id="@+id/tvNavSpeed"
+                    android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:maxLines="1"
-                    android:text=""
-                    android:textColor="@color/nav_text"
-                    android:textSize="22sp"
+                    android:text="0"
+                    android:textColor="@color/white"
+                    android:textSize="24sp"
                     android:textStyle="bold" />
 
                 <TextView
-                    android:id="@+id/tvNextManeuver"
-                    android:layout_width="match_parent"
+                    android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="2dp"
-                    android:maxLines="1"
-                    android:text=""
+                    android:text="@string/kmh_short"
+                    android:textColor="#FFD7E9FB"
+                    android:textSize="10sp" />
+            </LinearLayout>
+
+            <View
+                android:layout_width="1dp"
+                android:layout_height="36dp"
+                android:layout_marginStart="8dp"
+                android:layout_marginEnd="8dp"
+                android:background="#33FFFFFF" />
+
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:gravity="center"
+                android:orientation="vertical">
+
+                <TextView
+                    android:id="@+id/tvNavAvg"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="0"
+                    android:textColor="@color/nav_text"
+                    android:textSize="20sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="@string/avg_speed"
                     android:textColor="@color/nav_text_secondary"
-                    android:textSize="15sp" />
+                    android:textSize="11sp" />
+            </LinearLayout>
+
+            <View
+                android:layout_width="1dp"
+                android:layout_height="36dp"
+                android:layout_marginStart="8dp"
+                android:layout_marginEnd="8dp"
+                android:background="#33FFFFFF" />
+
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:gravity="center"
+                android:orientation="vertical">
+
+                <TextView
+                    android:id="@+id/tvNavRidden"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="0"
+                    android:textColor="@color/nav_text"
+                    android:textSize="20sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="@string/ridden_meters"
+                    android:textColor="@color/nav_text_secondary"
+                    android:textSize="11sp" />
+            </LinearLayout>
+
+            <View
+                android:layout_width="1dp"
+                android:layout_height="36dp"
+                android:layout_marginStart="8dp"
+                android:layout_marginEnd="8dp"
+                android:background="#33FFFFFF" />
+
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:gravity="center"
+                android:orientation="vertical">
+
+                <TextView
+                    android:id="@+id/tvNavElapsed"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="00:00"
+                    android:textColor="@color/nav_text"
+                    android:textSize="20sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="@string/elapsed"
+                    android:textColor="@color/nav_text_secondary"
+                    android:textSize="11sp" />
             </LinearLayout>
         </LinearLayout>
     </com.google.android.material.card.MaterialCardView>
 
-    <!-- 罗盘：点击切换 车头朝上 / 正北朝上 -->
+    <!-- 左侧竖排工具：地图模式 / 语音播报 -->
+    <LinearLayout
+        android:id="@+id/navSideActions"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="bottom|start"
+        android:layout_marginStart="12dp"
+        android:layout_marginBottom="196dp"
+        android:orientation="vertical"
+        android:visibility="gone">
+
+        <com.google.android.material.card.MaterialCardView
+            android:id="@+id/btnMapMode"
+            android:layout_width="58dp"
+            android:layout_height="64dp"
+            app:cardCornerRadius="14dp"
+            app:cardElevation="8dp"
+            app:cardBackgroundColor="@color/nav_panel_bg"
+            app:strokeColor="@color/nav_panel_stroke"
+            app:strokeWidth="1dp">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:gravity="center"
+                android:orientation="vertical">
+
+                <TextView
+                    android:id="@+id/tvMapMode"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="@string/map_3d"
+                    android:textColor="@color/nav_accent"
+                    android:textSize="16sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="@string/lane_level"
+                    android:textColor="@color/nav_text_secondary"
+                    android:textSize="10sp" />
+            </LinearLayout>
+        </com.google.android.material.card.MaterialCardView>
+
+        <com.google.android.material.card.MaterialCardView
+            android:id="@+id/btnVoice"
+            android:layout_width="58dp"
+            android:layout_height="64dp"
+            android:layout_marginTop="8dp"
+            app:cardCornerRadius="14dp"
+            app:cardElevation="8dp"
+            app:cardBackgroundColor="@color/nav_panel_bg"
+            app:strokeColor="@color/nav_panel_stroke"
+            app:strokeWidth="1dp">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:gravity="center"
+                android:orientation="vertical">
+
+                <ImageView
+                    android:id="@+id/ivVoice"
+                    android:layout_width="24dp"
+                    android:layout_height="24dp"
+                    android:src="@drawable/ic_volume"
+                    app:tint="@color/nav_accent" />
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="@string/voice_broadcast"
+                    android:textColor="@color/nav_text_secondary"
+                    android:textSize="10sp" />
+            </LinearLayout>
+        </com.google.android.material.card.MaterialCardView>
+    </LinearLayout>
+
+    <!-- 罗盘：车头朝上 / 正北朝上 -->
     <com.google.android.material.floatingactionbutton.FloatingActionButton
         android:id="@+id/btnCompass"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_gravity="top|end"
-        android:layout_marginTop="132dp"
+        android:layout_marginTop="180dp"
         android:layout_marginEnd="16dp"
         android:contentDescription="切换地图方向"
         android:visibility="gone"
         app:backgroundTint="@color/nav_panel_bg"
         app:srcCompat="@drawable/ic_compass"
         app:tint="@color/nav_accent"
-        app:fabSize="normal"
+        app:fabSize="mini"
         app:elevation="8dp" />
 
-    <!-- 底部导航信息栏：剩余距离 / 剩余时间 / 预计到达 + 结束 -->
+    <!-- 底部操作栏：结束 / 行程摘要 / 路线步骤 -->
     <com.google.android.material.card.MaterialCardView
         android:id="@+id/navBottomCard"
         android:layout_width="match_parent"
@@ -394,7 +575,7 @@
         android:layout_marginEnd="12dp"
         android:layout_marginBottom="16dp"
         android:visibility="gone"
-        app:cardCornerRadius="20dp"
+        app:cardCornerRadius="24dp"
         app:cardElevation="12dp"
         app:cardBackgroundColor="@color/nav_panel_bg"
         app:strokeColor="@color/nav_panel_stroke"
@@ -403,95 +584,39 @@
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:orientation="vertical"
-            android:padding="14dp">
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:padding="12dp">
 
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:baselineAligned="false"
-                android:orientation="horizontal">
-
-                <LinearLayout
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:orientation="vertical">
-
-                    <TextView
-                        android:id="@+id/tvRemainDistance"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="—"
-                        android:textColor="@color/nav_text"
-                        android:textSize="28sp"
-                        android:textStyle="bold" />
-
-                    <TextView
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="@string/remain_distance"
-                        android:textColor="@color/nav_text_secondary"
-                        android:textSize="13sp" />
-                </LinearLayout>
-
-                <LinearLayout
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:orientation="vertical">
-
-                    <TextView
-                        android:id="@+id/tvRemainTime"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="—"
-                        android:textColor="@color/nav_text"
-                        android:textSize="28sp"
-                        android:textStyle="bold" />
-
-                    <TextView
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="@string/remain_time"
-                        android:textColor="@color/nav_text_secondary"
-                        android:textSize="13sp" />
-                </LinearLayout>
-
-                <LinearLayout
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:orientation="vertical">
-
-                    <TextView
-                        android:id="@+id/tvEta"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="—"
-                        android:textColor="@color/nav_text"
-                        android:textSize="28sp"
-                        android:textStyle="bold" />
-
-                    <TextView
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="@string/eta"
-                        android:textColor="@color/nav_text_secondary"
-                        android:textSize="13sp" />
-                </LinearLayout>
-            </LinearLayout>
-
-            <Button
-                android:id="@+id/btnStopRide"
-                android:layout_width="match_parent"
+            <ImageButton
+                android:id="@+id/btnCloseNav"
+                android:layout_width="48dp"
                 android:layout_height="48dp"
-                android:layout_marginTop="12dp"
-                android:backgroundTint="@color/nav_stop"
-                android:text="@string/stop_ride"
-                android:textColor="@color/white"
-                android:textSize="16sp"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:contentDescription="@string/stop_ride"
+                android:src="@drawable/ic_close"
+                app:tint="#FFFF5252" />
+
+            <TextView
+                android:id="@+id/tvNavSummary"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:gravity="center"
+                android:maxLines="2"
+                android:text=""
+                android:textColor="@color/nav_accent"
+                android:textSize="20sp"
                 android:textStyle="bold" />
+
+            <ImageButton
+                android:id="@+id/btnSteps"
+                android:layout_width="48dp"
+                android:layout_height="48dp"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:contentDescription="路线步骤"
+                android:src="@drawable/ic_route_list"
+                app:tint="@color/nav_accent" />
         </LinearLayout>
     </com.google.android.material.card.MaterialCardView>
 

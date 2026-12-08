@@ -4,11 +4,13 @@ import android.content.Context
 import android.content.Intent
 import android.location.Location
 import android.os.Bundle
+import android.speech.tts.TextToSpeech
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
 import android.view.inputmethod.InputMethodManager
 import android.widget.Toast
+import androidx.appcompat.app.AlertDialog
 import androidx.fragment.app.Fragment
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ViewModelProvider
@@ -36,7 +38,9 @@ import com.hello.ridemap.model.Maneuver
 import com.hello.ridemap.util.AppPrefs
 import com.hello.ridemap.util.GeoUtils
 import kotlinx.coroutines.launch
-import java.text.SimpleDateFormat
+import kotlin.math.atan2
+import kotlin.math.cos
+import kotlin.math.sin
 import java.util.Locale
 
 class RideFragment : Fragment(), LocationSource {
@@ -53,6 +57,13 @@ class RideFragment : Fragment(), LocationSource {
     private var overviewRouteLine: Polyline? = null
     private var overviewMarker: Marker? = null
     private var oneShotLocationClient: AMapLocationClient? = null
+
+    // 导航态：方向扇形、路线流向箭头、语音播报
+    private var coneMarker: Marker? = null
+    private val routeArrowMarkers = mutableListOf<Marker>()
+    private var textToSpeech: TextToSpeech? = null
+    private var voiceEnabled = true
+    private var lastSpokenInstruction = ""
 
     // true = 正北朝上（不跟随车头）；false = 车头朝上跟随
     private var northUp = false
@@ -139,6 +150,8 @@ class RideFragment : Fragment(), LocationSource {
             try { it.stopLocation(); it.onDestroy() } catch (_: Exception) {}
         }
         oneShotLocationClient = null
+        textToSpeech?.shutdown()
+        textToSpeech = null
         super.onDestroy()
     }
 
@@ -229,10 +242,14 @@ class RideFragment : Fragment(), LocationSource {
         }
 
         binding.btnRide.setOnClickListener { startNavigation() }
-        binding.btnStopRide.setOnClickListener { stopNavigation() }
+        binding.btnCloseNav.setOnClickListener { stopNavigation() }
 
-        // 罗盘：车头朝上 / 正北朝上 互相切换
+        // 罗盘与 3D/2D 按钮：车头朝上 / 正北朝上 互相切换
         binding.btnCompass.setOnClickListener { toggleCompass() }
+        binding.btnMapMode.setOnClickListener { toggleCompass() }
+        binding.btnSteps.setOnClickListener { showRouteSteps() }
+        binding.btnMute.setOnClickListener { toggleVoice() }
+        binding.btnVoice.setOnClickListener { toggleVoice() }
 
         binding.btnLocate.setOnClickListener {
             viewModel.currentLatLng.value?.let {
@@ -252,13 +269,20 @@ class RideFragment : Fragment(), LocationSource {
         if (!viewModel.riding.value) return
         RideLocationService.start(requireContext())
         northUp = false
+        mainMap.mapType = com.amap.api.maps.AMap.MAP_TYPE_NIGHT
         mainMap.setMyLocationType(MyLocationStyle.LOCATION_TYPE_LOCATION_ROTATE)
         binding.btnCompass.rotation = 0f
+        binding.tvMapMode.text = getString(R.string.map_3d)
+        lastSpokenInstruction = ""
+        textToSpeech = TextToSpeech(requireContext().applicationContext) { status ->
+            if (status != TextToSpeech.SUCCESS) textToSpeech = null
+        }
         viewModel.currentLatLng.value?.let {
             mainMap.animateCamera(CameraUpdateFactory.newLatLngZoom(it, 17f))
+            updateConeMarker(it, viewModel.bearing.value)
         }
         setNavigationUi(true)
-        viewModel.navInstruction.value?.let { renderInstruction(it) }
+        updateNavStatus()
     }
 
     /** 结束导航：恢复规划态 UI 与正北朝上 */
@@ -266,8 +290,12 @@ class RideFragment : Fragment(), LocationSource {
         viewModel.stopRide()
         viewModel.resetGuidance()
         RideLocationService.stop(requireContext())
+        mainMap.mapType = com.amap.api.maps.AMap.MAP_TYPE_NORMAL
         mainMap.setMyLocationType(MyLocationStyle.LOCATION_TYPE_SHOW)
         mainMap.moveCamera(CameraUpdateFactory.changeBearing(0f))
+        clearNavigationMarkers()
+        textToSpeech?.shutdown()
+        textToSpeech = null
         northUp = false
         setNavigationUi(false)
     }
@@ -277,7 +305,9 @@ class RideFragment : Fragment(), LocationSource {
         binding.searchCard.visibility = if (active) View.GONE else View.VISIBLE
         binding.planBottomBar.visibility = if (active) View.GONE else View.VISIBLE
         binding.dataCard.visibility = if (active) View.GONE else View.VISIBLE
-        binding.navHeaderCard.visibility = if (active) View.VISIBLE else View.GONE
+        binding.navStatusCard.visibility = if (active) View.VISIBLE else View.GONE
+        binding.navStatsBar.visibility = if (active) View.VISIBLE else View.GONE
+        binding.navSideActions.visibility = if (active) View.VISIBLE else View.GONE
         binding.navBottomCard.visibility = if (active) View.VISIBLE else View.GONE
         binding.btnCompass.visibility = if (active) View.VISIBLE else View.GONE
         binding.recyclerPoi.visibility =
@@ -293,27 +323,48 @@ class RideFragment : Fragment(), LocationSource {
             mainMap.setMyLocationType(MyLocationStyle.LOCATION_TYPE_SHOW)
             mainMap.moveCamera(CameraUpdateFactory.changeBearing(0f))
             binding.btnCompass.rotation = 0f
+            binding.tvMapMode.text = getString(R.string.map_2d)
             Toast.makeText(requireContext(), R.string.north_up, Toast.LENGTH_SHORT).show()
         } else {
             mainMap.setMyLocationType(MyLocationStyle.LOCATION_TYPE_LOCATION_ROTATE)
             binding.btnCompass.rotation = -viewModel.bearing.value
+            binding.tvMapMode.text = getString(R.string.map_3d)
             Toast.makeText(requireContext(), R.string.follow_heading, Toast.LENGTH_SHORT).show()
         }
     }
 
-    /** 渲染顶部转向卡 */
-    private fun renderInstruction(info: com.hello.ridemap.model.NavInstruction) {
-        val kilometers = info.distanceMeters >= 1000
-        binding.tvManeuverDistance.text = if (kilometers) {
-            String.format(Locale.getDefault(), "%.1f", info.distanceMeters / 1000f)
-        } else {
-            info.distanceMeters.toString()
+    /** 语音播报开关 */
+    private fun toggleVoice() {
+        voiceEnabled = !voiceEnabled
+        val icon = if (voiceEnabled) R.drawable.ic_volume else R.drawable.ic_volume_off
+        binding.btnMute.setImageResource(icon)
+        binding.ivVoice.setImageResource(icon)
+        Toast.makeText(
+            requireContext(),
+            if (voiceEnabled) R.string.voice_on else R.string.voice_off,
+            Toast.LENGTH_SHORT
+        ).show()
+    }
+
+    /** 顶部状态：定位差时提示去室外，否则显示转向指令 */
+    private fun updateNavStatus() {
+        if (viewModel.poorGps.value) {
+            binding.tvNavStatus.text = getString(R.string.outdoor_tip)
+            binding.ivNavStatusIcon.setImageResource(R.drawable.ic_nav_arrow)
+            return
         }
-        binding.tvManeuverUnit.text =
-            if (kilometers) getString(R.string.km) else getString(R.string.meter)
-        binding.tvManeuverAction.text = info.actionText
-        binding.tvNextManeuver.text = info.nextText
-        binding.ivManeuver.setImageResource(
+        val info = viewModel.navInstruction.value
+        if (info == null) {
+            binding.tvNavStatus.text = getString(R.string.nav_ready)
+            return
+        }
+        val distance = if (info.distanceMeters >= 1000) {
+            String.format(Locale.getDefault(), "%.1f 公里", info.distanceMeters / 1000f)
+        } else {
+            "${info.distanceMeters} 米"
+        }
+        binding.tvNavStatus.text = "$distance 后${info.actionText}\n${info.nextText}"
+        binding.ivNavStatusIcon.setImageResource(
             when (info.maneuver) {
                 Maneuver.TURN_LEFT -> R.drawable.ic_turn_left
                 Maneuver.TURN_RIGHT -> R.drawable.ic_turn_right
@@ -322,6 +373,7 @@ class RideFragment : Fragment(), LocationSource {
                 Maneuver.STRAIGHT, Maneuver.DEPART -> R.drawable.ic_nav_arrow
             }
         )
+        speak("前方$distance${info.actionText}")
     }
 
     /** 剩余秒数 → 主流导航式 "X 分钟" */
@@ -332,6 +384,17 @@ class RideFragment : Fragment(), LocationSource {
         } else {
             "$minutes 分钟"
         }
+    }
+
+    /** 底部行程摘要：剩余距离 + 预计用时 */
+    private fun updateNavSummary() {
+        val meters = viewModel.remainMeters.value
+        val distance = if (meters >= 1000) {
+            String.format(Locale.getDefault(), "%.1f 公里", meters / 1000.0)
+        } else {
+            "${meters.toInt()} 米"
+        }
+        binding.tvNavSummary.text = "剩余 $distance · 约 ${formatRemain(viewModel.remainSeconds.value)}"
     }
 
     private fun observeState() {
@@ -355,6 +418,7 @@ class RideFragment : Fragment(), LocationSource {
                         if (latLng == null) return@collect
                         updateCurrentMarker(latLng)
                         feedMyLocation(latLng.latitude, latLng.longitude, viewModel.bearing.value)
+                        if (viewModel.riding.value) updateConeMarker(latLng, viewModel.bearing.value)
                     }
                 }
                 launch {
@@ -362,46 +426,44 @@ class RideFragment : Fragment(), LocationSource {
                         val latLng = viewModel.currentLatLng.value ?: return@collect
                         feedMyLocation(latLng.latitude, latLng.longitude, bearing)
                         if (!northUp) binding.btnCompass.rotation = -bearing
+                        if (viewModel.riding.value) updateConeMarker(latLng, bearing)
                     }
                 }
                 launch {
                     viewModel.speed.collect {
                         binding.tvSpeed.text = GeoUtils.formatSpeed(it)
+                        binding.tvNavSpeed.text = it.toInt().toString()
                     }
+                }
+                launch {
+                    viewModel.avgSpeed.collect { binding.tvNavAvg.text = it.toInt().toString() }
                 }
                 launch {
                     viewModel.durationSeconds.collect {
                         binding.tvDuration.text = GeoUtils.formatDuration(it)
+                        binding.tvNavElapsed.text = GeoUtils.formatDuration(it)
                     }
                 }
                 launch {
                     viewModel.distanceMeters.collect {
                         binding.tvDistance.text = GeoUtils.formatDistance(it)
+                        binding.tvNavRidden.text = it.toInt().toString()
                     }
                 }
                 launch {
                     viewModel.guidance.collect { binding.tvGuidance.text = it }
                 }
                 launch {
-                    viewModel.navInstruction.collect { info ->
-                        if (info != null) renderInstruction(info)
-                    }
+                    viewModel.navInstruction.collect { updateNavStatus() }
                 }
                 launch {
-                    viewModel.remainSeconds.collect { sec ->
-                        binding.tvRemainTime.text = formatRemain(sec)
-                        binding.tvEta.text = SimpleDateFormat("HH:mm", Locale.getDefault())
-                            .format(java.util.Date(System.currentTimeMillis() + sec * 1000))
-                    }
+                    viewModel.poorGps.collect { updateNavStatus() }
                 }
                 launch {
-                    viewModel.remainMeters.collect { meters ->
-                        binding.tvRemainDistance.text = if (meters >= 1000) {
-                            String.format(Locale.getDefault(), "%.1f km", meters / 1000.0)
-                        } else {
-                            "${meters.toInt()} m"
-                        }
-                    }
+                    viewModel.remainSeconds.collect { updateNavSummary() }
+                }
+                launch {
+                    viewModel.remainMeters.collect { updateNavSummary() }
                 }
                 launch {
                     viewModel.toast.collect {
@@ -435,6 +497,7 @@ class RideFragment : Fragment(), LocationSource {
             .width(10f)
             .geodesic(true)
         routeLine = mainMap.addPolyline(mainOptions)
+        addRouteArrows(points)
 
         val overviewOptions = PolylineOptions()
             .addAll(points)
@@ -459,6 +522,92 @@ class RideFragment : Fragment(), LocationSource {
         mainMap.animateCamera(
             CameraUpdateFactory.newLatLngZoom(points.first(), 15f)
         )
+    }
+
+    /** 沿路线铺白色流向箭头，接近主流导航的路线表现 */
+    private fun addRouteArrows(points: List<LatLng>) {
+        routeArrowMarkers.forEach { it.remove() }
+        routeArrowMarkers.clear()
+        val icon = BitmapDescriptorFactory.fromResource(R.drawable.ic_route_arrow)
+        var accumulated = 0.0
+        var previous: LatLng? = null
+        for (point in points) {
+            val prev = previous ?: run { previous = point; continue }
+            accumulated += GeoUtils.distance(
+                prev.latitude, prev.longitude, point.latitude, point.longitude
+            )
+            if (accumulated >= 90.0) {
+                accumulated = 0.0
+                routeArrowMarkers.add(
+                    mainMap.addMarker(
+                        MarkerOptions()
+                            .position(point)
+                            .icon(icon)
+                            .anchor(0.5f, 0.5f)
+                            .rotateAngle(bearingDegrees(prev, point))
+                    )
+                )
+            }
+            previous = point
+        }
+    }
+
+    private fun bearingDegrees(a: LatLng, b: LatLng): Float {
+        val lat1 = Math.toRadians(a.latitude)
+        val lat2 = Math.toRadians(b.latitude)
+        val dLng = Math.toRadians(b.longitude - a.longitude)
+        val y = sin(dLng) * cos(lat2)
+        val x = cos(lat1) * sin(lat2) - sin(lat1) * cos(lat2) * cos(dLng)
+        return (Math.toDegrees(atan2(y, x)).toFloat() + 360f) % 360f
+    }
+
+    /** 当前位置的方向扇形：始终指向车头（屏幕上方） */
+    private fun updateConeMarker(latLng: LatLng, bearing: Float) {
+        val icon = BitmapDescriptorFactory.fromResource(R.drawable.ic_nav_cone)
+        if (coneMarker == null) {
+            coneMarker = mainMap.addMarker(
+                MarkerOptions()
+                    .position(latLng)
+                    .icon(icon)
+                    .anchor(0.5f, 0.9f)
+                    .rotateAngle(bearing)
+            )
+        } else {
+            coneMarker?.position = latLng
+            coneMarker?.rotateAngle = bearing
+        }
+    }
+
+    private fun clearNavigationMarkers() {
+        coneMarker?.remove()
+        coneMarker = null
+        routeArrowMarkers.forEach { it.remove() }
+        routeArrowMarkers.clear()
+    }
+
+    private fun speak(text: String) {
+        if (!voiceEnabled || text == lastSpokenInstruction) return
+        lastSpokenInstruction = text
+        try {
+            textToSpeech?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "ridemap_nav")
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun showRouteSteps() {
+        val steps = viewModel.route.value?.steps.orEmpty()
+        if (steps.isEmpty()) {
+            Toast.makeText(requireContext(), "暂无路线步骤", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val items = steps.mapIndexed { index, step ->
+            "${index + 1}. ${step.instruction}（${step.lengthMeters.toInt()} 米）"
+        }.toTypedArray()
+        AlertDialog.Builder(requireContext())
+            .setTitle(R.string.route_steps)
+            .setItems(items, null)
+            .setPositiveButton(android.R.string.ok, null)
+            .show()
     }
 
     private fun updateCurrentMarker(latLng: LatLng) {

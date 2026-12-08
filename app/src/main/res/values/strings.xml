@@ -61,4 +61,17 @@
     <string name="group_display">显示设置</string>
     <string name="group_update">版本与更新</string>
     <string name="group_appinfo">应用信息（申请 Key 时填写）</string>
+    <string name="kmh_short">km/h</string>
+    <string name="avg_speed">均速</string>
+    <string name="ridden_meters">已骑行(m)</string>
+    <string name="elapsed">已用时</string>
+    <string name="map_3d">3D</string>
+    <string name="map_2d">2D</string>
+    <string name="lane_level">车道级</string>
+    <string name="voice_broadcast">播报</string>
+    <string name="outdoor_tip">请移动到室外开阔地带</string>
+    <string name="nav_ready">路线已就绪，开始骑行</string>
+    <string name="voice_on">语音播报已开启</string>
+    <string name="voice_off">语音播报已关闭</string>
+    <string name="route_steps">路线步骤</string>
 </resources>
