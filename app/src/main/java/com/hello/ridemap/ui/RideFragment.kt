@@ -1,11 +1,13 @@
 package com.hello.ridemap.ui
 
+import android.content.Context
 import android.content.Intent
 import android.location.Location
 import android.os.Bundle
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
+import android.view.inputmethod.InputMethodManager
 import android.widget.Toast
 import androidx.fragment.app.Fragment
 import androidx.lifecycle.Lifecycle
@@ -30,9 +32,12 @@ import com.amap.api.maps.model.PolylineOptions
 import com.hello.ridemap.R
 import com.hello.ridemap.databinding.FragmentRideBinding
 import com.hello.ridemap.location.RideLocationService
+import com.hello.ridemap.model.Maneuver
 import com.hello.ridemap.util.AppPrefs
 import com.hello.ridemap.util.GeoUtils
 import kotlinx.coroutines.launch
+import java.text.SimpleDateFormat
+import java.util.Locale
 
 class RideFragment : Fragment(), LocationSource {
 
@@ -49,6 +54,9 @@ class RideFragment : Fragment(), LocationSource {
     private var overviewMarker: Marker? = null
     private var oneShotLocationClient: AMapLocationClient? = null
 
+    // true = 正北朝上（不跟随车头）；false = 车头朝上跟随
+    private var northUp = false
+
     // 高德原生定位图层回调，用于把定位点喂给地图（含方向角）
     private var locationListener: LocationSource.OnLocationChangedListener? = null
 
@@ -56,7 +64,7 @@ class RideFragment : Fragment(), LocationSource {
         viewModel.selectDestination(place)
         binding.recyclerPoi.visibility = View.GONE
         binding.editSearch.setText(place.name)
-        binding.editSearch.clearFocus()
+        hideKeyboard()
     }
 
     override fun onCreateView(
@@ -84,10 +92,18 @@ class RideFragment : Fragment(), LocationSource {
         applyDisplaySettings()
     }
 
-    /** 应用显示设置：全程预览开关 */
+    /** 应用显示设置：全程预览开关（骑行导航时强制隐藏） */
     private fun applyDisplaySettings() {
+        val riding = ::viewModel.isInitialized && viewModel.riding.value
         binding.overviewCard.visibility =
-            if (AppPrefs.showOverview(requireContext())) View.VISIBLE else View.GONE
+            if (!riding && AppPrefs.showOverview(requireContext())) View.VISIBLE else View.GONE
+    }
+
+    /** 收起软键盘并放弃输入框焦点 */
+    private fun hideKeyboard() {
+        binding.editSearch.clearFocus()
+        val imm = requireContext().getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
+        imm?.hideSoftInputFromWindow(binding.editSearch.windowToken, 0)
     }
 
     /** 进入界面先做一次定位，把地图移到当前位置 */
@@ -99,6 +115,8 @@ class RideFragment : Fragment(), LocationSource {
                 if (loc != null && loc.errorCode == 0) {
                     val here = LatLng(loc.latitude, loc.longitude)
                     mainMap.animateCamera(CameraUpdateFactory.newLatLngZoom(here, 16f))
+                    // 全程预览默认落在当前城市，避免未规划路线时显示默认的北京
+                    overviewMap.moveCamera(CameraUpdateFactory.newLatLngZoom(here, 12f))
                     updateCurrentMarker(here)
                     viewModel.setCurrentLocation(here, loc.city ?: "", loc.bearing)
                     feedMyLocation(loc.latitude, loc.longitude, loc.bearing)
@@ -192,11 +210,15 @@ class RideFragment : Fragment(), LocationSource {
             }
             viewModel.search(keyword)
             binding.recyclerPoi.visibility = View.VISIBLE
+            hideKeyboard()
         }
         binding.btnSearch.setOnClickListener { doSearch() }
         binding.editSearch.setOnEditorActionListener { _, _, _ ->
             doSearch()
             true
+        }
+        binding.editSearch.setOnFocusChangeListener { _, hasFocus ->
+            if (!hasFocus) hideKeyboard()
         }
 
         binding.btnHistory.setOnClickListener {
@@ -206,27 +228,11 @@ class RideFragment : Fragment(), LocationSource {
                 .commit()
         }
 
-        binding.btnRide.setOnClickListener {
-            if (viewModel.riding.value) {
-                viewModel.stopRide()
-                RideLocationService.stop(requireContext())
-                // 结束骑行：恢复正北朝上
-                mainMap.setMyLocationType(MyLocationStyle.LOCATION_TYPE_SHOW)
-                mainMap.moveCamera(CameraUpdateFactory.changeBearing(0f))
-            } else {
-                viewModel.startRide()
-                if (viewModel.riding.value) {
-                    RideLocationService.start(requireContext())
-                    // 开始骑行：车头朝上跟随
-                    mainMap.setMyLocationType(MyLocationStyle.LOCATION_TYPE_LOCATION_ROTATE)
-                }
-            }
-        }
+        binding.btnRide.setOnClickListener { startNavigation() }
+        binding.btnStopRide.setOnClickListener { stopNavigation() }
 
-        // 罗盘按钮：地图归位正北
-        binding.btnCompass.setOnClickListener {
-            mainMap.moveCamera(CameraUpdateFactory.changeBearing(0f))
-        }
+        // 罗盘：车头朝上 / 正北朝上 互相切换
+        binding.btnCompass.setOnClickListener { toggleCompass() }
 
         binding.btnLocate.setOnClickListener {
             viewModel.currentLatLng.value?.let {
@@ -236,6 +242,95 @@ class RideFragment : Fragment(), LocationSource {
 
         binding.btnSettings.setOnClickListener {
             startActivity(Intent(requireContext(), com.hello.ridemap.SettingsActivity::class.java))
+        }
+    }
+
+    /** 开始导航：收起键盘、隐藏规划态 UI、切到车头朝上并放大地图 */
+    private fun startNavigation() {
+        hideKeyboard()
+        viewModel.startRide()
+        if (!viewModel.riding.value) return
+        RideLocationService.start(requireContext())
+        northUp = false
+        mainMap.setMyLocationType(MyLocationStyle.LOCATION_TYPE_LOCATION_ROTATE)
+        binding.btnCompass.rotation = 0f
+        viewModel.currentLatLng.value?.let {
+            mainMap.animateCamera(CameraUpdateFactory.newLatLngZoom(it, 17f))
+        }
+        setNavigationUi(true)
+        viewModel.navInstruction.value?.let { renderInstruction(it) }
+    }
+
+    /** 结束导航：恢复规划态 UI 与正北朝上 */
+    private fun stopNavigation() {
+        viewModel.stopRide()
+        viewModel.resetGuidance()
+        RideLocationService.stop(requireContext())
+        mainMap.setMyLocationType(MyLocationStyle.LOCATION_TYPE_SHOW)
+        mainMap.moveCamera(CameraUpdateFactory.changeBearing(0f))
+        northUp = false
+        setNavigationUi(false)
+    }
+
+    /** 规划态 / 导航态界面切换 */
+    private fun setNavigationUi(active: Boolean) {
+        binding.searchCard.visibility = if (active) View.GONE else View.VISIBLE
+        binding.planBottomBar.visibility = if (active) View.GONE else View.VISIBLE
+        binding.dataCard.visibility = if (active) View.GONE else View.VISIBLE
+        binding.navHeaderCard.visibility = if (active) View.VISIBLE else View.GONE
+        binding.navBottomCard.visibility = if (active) View.VISIBLE else View.GONE
+        binding.btnCompass.visibility = if (active) View.VISIBLE else View.GONE
+        binding.recyclerPoi.visibility =
+            if (active || viewModel.poiList.value.isEmpty()) View.GONE else View.VISIBLE
+        binding.overviewCard.visibility =
+            if (!active && AppPrefs.showOverview(requireContext())) View.VISIBLE else View.GONE
+    }
+
+    /** 罗盘点击：正北朝上 <-> 车头朝上 */
+    private fun toggleCompass() {
+        northUp = !northUp
+        if (northUp) {
+            mainMap.setMyLocationType(MyLocationStyle.LOCATION_TYPE_SHOW)
+            mainMap.moveCamera(CameraUpdateFactory.changeBearing(0f))
+            binding.btnCompass.rotation = 0f
+            Toast.makeText(requireContext(), R.string.north_up, Toast.LENGTH_SHORT).show()
+        } else {
+            mainMap.setMyLocationType(MyLocationStyle.LOCATION_TYPE_LOCATION_ROTATE)
+            binding.btnCompass.rotation = -viewModel.bearing.value
+            Toast.makeText(requireContext(), R.string.follow_heading, Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    /** 渲染顶部转向卡 */
+    private fun renderInstruction(info: com.hello.ridemap.model.NavInstruction) {
+        val kilometers = info.distanceMeters >= 1000
+        binding.tvManeuverDistance.text = if (kilometers) {
+            String.format(Locale.getDefault(), "%.1f", info.distanceMeters / 1000f)
+        } else {
+            info.distanceMeters.toString()
+        }
+        binding.tvManeuverUnit.text =
+            if (kilometers) getString(R.string.km) else getString(R.string.meter)
+        binding.tvManeuverAction.text = info.actionText
+        binding.tvNextManeuver.text = info.nextText
+        binding.ivManeuver.setImageResource(
+            when (info.maneuver) {
+                Maneuver.TURN_LEFT -> R.drawable.ic_turn_left
+                Maneuver.TURN_RIGHT -> R.drawable.ic_turn_right
+                Maneuver.UTURN -> R.drawable.ic_uturn
+                Maneuver.ARRIVE -> R.drawable.ic_arrive
+                Maneuver.STRAIGHT, Maneuver.DEPART -> R.drawable.ic_nav_arrow
+            }
+        )
+    }
+
+    /** 剩余秒数 → 主流导航式 "X 分钟" */
+    private fun formatRemain(seconds: Long): String {
+        val minutes = (seconds + 59) / 60
+        return if (minutes >= 60) {
+            String.format(Locale.getDefault(), "%d 小时 %d 分", minutes / 60, minutes % 60)
+        } else {
+            "$minutes 分钟"
         }
     }
 
@@ -266,6 +361,7 @@ class RideFragment : Fragment(), LocationSource {
                     viewModel.bearing.collect { bearing ->
                         val latLng = viewModel.currentLatLng.value ?: return@collect
                         feedMyLocation(latLng.latitude, latLng.longitude, bearing)
+                        if (!northUp) binding.btnCompass.rotation = -bearing
                     }
                 }
                 launch {
@@ -285,6 +381,27 @@ class RideFragment : Fragment(), LocationSource {
                 }
                 launch {
                     viewModel.guidance.collect { binding.tvGuidance.text = it }
+                }
+                launch {
+                    viewModel.navInstruction.collect { info ->
+                        if (info != null) renderInstruction(info)
+                    }
+                }
+                launch {
+                    viewModel.remainSeconds.collect { sec ->
+                        binding.tvRemainTime.text = formatRemain(sec)
+                        binding.tvEta.text = SimpleDateFormat("HH:mm", Locale.getDefault())
+                            .format(java.util.Date(System.currentTimeMillis() + sec * 1000))
+                    }
+                }
+                launch {
+                    viewModel.remainMeters.collect { meters ->
+                        binding.tvRemainDistance.text = if (meters >= 1000) {
+                            String.format(Locale.getDefault(), "%.1f km", meters / 1000.0)
+                        } else {
+                            "${meters.toInt()} m"
+                        }
+                    }
                 }
                 launch {
                     viewModel.toast.collect {

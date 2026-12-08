@@ -25,11 +25,20 @@ import kotlinx.coroutines.withContext
 class SettingsActivity : AppCompatActivity() {
 
     private lateinit var binding: ActivitySettingsBinding
+    private var currentVersion = "1.0.0"
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         binding = ActivitySettingsBinding.inflate(layoutInflater)
         setContentView(binding.root)
+
+        currentVersion = try {
+            @Suppress("DEPRECATION")
+            packageManager.getPackageInfo(packageName, 0).versionName ?: "1.0.0"
+        } catch (_: Exception) {
+            "1.0.0"
+        }
+        binding.tvVersion.text = getString(R.string.current_version, currentVersion)
 
         binding.editKey.setText(AmapKeyStore.get(this))
         binding.tvPackage.text = packageName
@@ -82,12 +91,6 @@ class SettingsActivity : AppCompatActivity() {
                 if (update == null) {
                     Toast.makeText(this@SettingsActivity, R.string.update_check_failed, Toast.LENGTH_SHORT).show()
                     return@withContext
-                }
-                val currentVersion = try {
-                    @Suppress("DEPRECATION")
-                    packageManager.getPackageInfo(packageName, 0).versionName ?: "1.0.0"
-                } catch (_: Exception) {
-                    "1.0.0"
                 }
                 if (isNewerVersion(update.versionName, currentVersion)) {
                     AlertDialog.Builder(this@SettingsActivity)

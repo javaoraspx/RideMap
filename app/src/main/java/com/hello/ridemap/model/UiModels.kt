@@ -25,3 +25,16 @@ data class RouteInfo(
     val durationSeconds: Long,
     val steps: List<RouteStepInfo>
 )
+
+enum class Maneuver {
+    TURN_LEFT, TURN_RIGHT, STRAIGHT, UTURN, ARRIVE, DEPART
+}
+
+/** 顶部导航卡所需的下一段指令 */
+data class NavInstruction(
+    val maneuver: Maneuver,
+    val distanceMeters: Int,
+    val actionText: String,
+    val road: String,
+    val nextText: String
+)

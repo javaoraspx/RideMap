@@ -50,4 +50,15 @@
     <string name="show_overview_hint">骑行时右上角显示全程路线缩略图</string>
     <string name="about_update">版本与更新</string>
     <string name="btn_check_update">检查新版本</string>
+    <string name="meter">米</string>
+    <string name="remain_distance">剩余距离</string>
+    <string name="remain_time">剩余时间</string>
+    <string name="eta">预计到达</string>
+    <string name="current_version">当前版本 v%1$s</string>
+    <string name="follow_heading">已切换车头朝上</string>
+    <string name="north_up">已切换正北朝上</string>
+    <string name="group_map">高德地图配置</string>
+    <string name="group_display">显示设置</string>
+    <string name="group_update">版本与更新</string>
+    <string name="group_appinfo">应用信息（申请 Key 时填写）</string>
 </resources>

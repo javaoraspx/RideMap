@@ -14,6 +14,8 @@ import com.hello.ridemap.data.RideRepository
 import com.hello.ridemap.location.LocationSample
 import com.hello.ridemap.location.RideLocationBus
 import com.hello.ridemap.model.PoiPlace
+import com.hello.ridemap.model.Maneuver
+import com.hello.ridemap.model.NavInstruction
 import com.hello.ridemap.model.RideRecord
 import com.hello.ridemap.model.RouteInfo
 import com.hello.ridemap.model.RouteStepInfo
@@ -68,6 +70,18 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     private val _guidance = MutableStateFlow("搜索目的地后开始骑行")
     val guidance: StateFlow<String> = _guidance.asStateFlow()
+
+    /** 顶部导航卡：下一段转向指令 */
+    private val _navInstruction = MutableStateFlow<NavInstruction?>(null)
+    val navInstruction: StateFlow<NavInstruction?> = _navInstruction.asStateFlow()
+
+    /** 剩余时间（秒） */
+    private val _remainSeconds = MutableStateFlow(0L)
+    val remainSeconds: StateFlow<Long> = _remainSeconds.asStateFlow()
+
+    /** 距目的地剩余距离（米） */
+    private val _remainMeters = MutableStateFlow(0.0)
+    val remainMeters: StateFlow<Double> = _remainMeters.asStateFlow()
 
     private val _toast = MutableSharedFlow<String>(extraBufferCapacity = 8)
     val toast: SharedFlow<String> = _toast.asSharedFlow()
@@ -196,12 +210,16 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     _guidance.value = "骑行路线规划失败"
                     return
                 }
-                _route.value = RouteInfo(
+                val info = RouteInfo(
                     points = points,
                     distanceMeters = path.distance,
                     durationSeconds = path.duration,
                     steps = steps
                 )
+                _route.value = info
+                _navInstruction.value = buildInitialInstruction(info)
+                _remainSeconds.value = path.duration
+                _remainMeters.value = path.distance.toDouble()
                 _guidance.value = "路线已规划，点击「开始骑行」出发"
                 _toast.tryEmit("路线已规划：${GeoUtils.formatDistance(path.distance.toDouble())} km")
             }
@@ -222,6 +240,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         _speed.value = 0f
         _durationSeconds.value = 0L
         _distanceMeters.value = 0.0
+        _route.value?.let {
+            _remainSeconds.value = it.durationSeconds
+            _remainMeters.value = it.distanceMeters.toDouble()
+        }
         rideStartTime = System.currentTimeMillis()
         _riding.value = true
         _guidance.value = "骑行已开始，正在记录轨迹"
@@ -230,6 +252,15 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 kotlinx.coroutines.delay(1000)
                 _durationSeconds.value = (System.currentTimeMillis() - rideStartTime) / 1000
             }
+        }
+    }
+
+    /** 结束导航后恢复规划态提示 */
+    fun resetGuidance() {
+        _guidance.value = if (_destination.value != null) {
+            "路线已规划，点击「开始骑行」出发"
+        } else {
+            "搜索目的地后开始骑行"
         }
     }
 
@@ -310,30 +341,110 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun updateGuidance(here: LatLng) {
         val info = _route.value ?: return
+        val points = info.points
         var nearest = 0
         var minDist = Double.MAX_VALUE
-        for (i in info.points.indices) {
-            val p = info.points[i]
+        for (i in points.indices) {
+            val p = points[i]
             val d = GeoUtils.distance(here.latitude, here.longitude, p.latitude, p.longitude)
             if (d < minDist) {
                 minDist = d
                 nearest = i
             }
         }
-        val step = info.steps.firstOrNull { nearest in it.startIndex..it.endIndex }
-        val instruction = step?.let {
-            buildString {
-                append(it.instruction)
-                if (it.road.isNotBlank()) append(" · ").append(it.road)
-                if (it.lengthMeters > 0f) append(" ${it.lengthMeters.toInt()} m")
-            }
-        } ?: "沿规划路线继续骑行"
+
         var remaining = 0.0
-        for (i in nearest until info.points.size - 1) {
-            val a = info.points[i]
-            val b = info.points[i + 1]
-            remaining += GeoUtils.distance(a.latitude, a.longitude, b.latitude, b.longitude)
+        for (i in nearest until points.size - 1) {
+            remaining += GeoUtils.distance(
+                points[i].latitude, points[i].longitude,
+                points[i + 1].latitude, points[i + 1].longitude
+            )
         }
-        _guidance.value = "$instruction ｜ 剩余 ${GeoUtils.formatDistance(remaining)} km"
+
+        val stepIndex = info.steps.indexOfFirst { nearest in it.startIndex..it.endIndex }
+            .let { if (it >= 0) it else 0 }
+        val step = info.steps.getOrNull(stepIndex)
+
+        // 到下一次动作还有多远：本段剩余长度
+        var actionDistance = 0.0
+        if (step != null) {
+            if (step.endIndex > nearest) {
+                for (i in nearest until step.endIndex) {
+                    actionDistance += GeoUtils.distance(
+                        points[i].latitude, points[i].longitude,
+                        points[i + 1].latitude, points[i + 1].longitude
+                    )
+                }
+            } else {
+                actionDistance = step.lengthMeters.toDouble()
+            }
+        }
+
+        val nextStep = info.steps.getOrNull(stepIndex + 1)
+        val actionText = listOf(step?.action.orEmpty(), step?.instruction.orEmpty())
+            .filter { it.isNotBlank() }.joinToString(" ")
+        val maneuver = parseManeuver(actionText)
+        val road = nextStep?.road?.takeIf { it.isNotBlank() } ?: step?.road.orEmpty()
+        val nextText = if (nextStep != null) {
+            "随后 ${maneuverLabel(parseManeuver(nextStep.action.ifBlank { nextStep.instruction }))}" +
+                nextStep.road.takeIf { it.isNotBlank() }?.let { " 进入 $it" }.orEmpty()
+        } else {
+            "随后到达目的地"
+        }
+        _navInstruction.value = NavInstruction(
+            maneuver = maneuver,
+            distanceMeters = actionDistance.toInt(),
+            actionText = maneuverLabel(maneuver) + road.takeIf { it.isNotBlank() }?.let { " 进入 $it" }.orEmpty(),
+            road = road,
+            nextText = nextText
+        )
+
+        // 剩余时间：行进中按当前速度估算，静止时用规划时长减已用时
+        val speedMps = _speed.value / 3.6f
+        val estimate = if (speedMps > 2f) (remaining / speedMps * 1.15).toLong()
+        else (info.durationSeconds - _durationSeconds.value)
+        _remainSeconds.value = estimate.coerceAtLeast(0)
+
+        _remainMeters.value = remaining
+        _guidance.value = "剩余 ${GeoUtils.formatDistance(remaining)} km"
+    }
+
+    private fun buildInitialInstruction(info: RouteInfo): NavInstruction? {
+        val step = info.steps.firstOrNull() ?: return null
+        val nextStep = info.steps.getOrNull(1)
+        val maneuver = parseManeuver(
+            listOf(step.action, step.instruction).filter { it.isNotBlank() }.joinToString(" ")
+        )
+        val road = nextStep?.road?.takeIf { it.isNotBlank() } ?: step.road
+        return NavInstruction(
+            maneuver = maneuver,
+            distanceMeters = step.lengthMeters.toInt(),
+            actionText = maneuverLabel(maneuver) + road.takeIf { it.isNotBlank() }?.let { " 进入 $it" }.orEmpty(),
+            road = road,
+            nextText = nextStep?.let {
+                "随后 ${maneuverLabel(parseManeuver(it.action.ifBlank { it.instruction }))}"
+            } ?: "随后到达目的地"
+        )
+    }
+
+    private fun parseManeuver(text: String): Maneuver {
+        val s = text.lowercase()
+        return when {
+            s.contains("到达") || s.contains("终点") || s.contains("结束") -> Maneuver.ARRIVE
+            s.contains("掉头") || s.contains("回转") -> Maneuver.UTURN
+            s.contains("左转") || s.contains("左拐") || s.contains("向左") -> Maneuver.TURN_LEFT
+            s.contains("右转") || s.contains("右拐") || s.contains("向右") -> Maneuver.TURN_RIGHT
+            s.contains("出发") || s.contains("起点") -> Maneuver.DEPART
+            else -> Maneuver.STRAIGHT
+        }
+    }
+
+    private fun maneuverLabel(maneuver: Maneuver): String = when (maneuver) {
+        Maneuver.TURN_LEFT -> "左转"
+        Maneuver.TURN_RIGHT -> "右转"
+        Maneuver.STRAIGHT -> "直行"
+        Maneuver.UTURN -> "掉头"
+        Maneuver.ARRIVE -> "到达目的地"
+        Maneuver.DEPART -> "出发"
     }
 }
