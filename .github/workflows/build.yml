@@ -1,0 +1,65 @@
+name: Build RideMap APK
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Gradle 8.7
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: 8.7
+
+      - name: Install Android SDK platform
+        run: |
+          if [ -n "${ANDROID_HOME:-}" ] && [ -x "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" ]; then
+            yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null 2>&1 || true
+            "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0"
+          fi
+
+      - name: Inject secrets into local.properties
+        env:
+          AMAP_KEY: ${{ secrets.AMAP_KEY }}
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          {
+            echo "AMAP_KEY=${AMAP_KEY:-}"
+          } > local.properties
+          if [ -n "${KEYSTORE_BASE64:-}" ]; then
+            echo "$KEYSTORE_BASE64" | base64 -d > app/release.jks
+            {
+              echo "KEYSTORE_FILE=app/release.jks"
+              echo "KEYSTORE_PASSWORD=${KEYSTORE_PASSWORD:-}"
+              echo "KEY_ALIAS=${KEY_ALIAS:-}"
+              echo "KEY_PASSWORD=${KEY_PASSWORD:-}"
+            } >> local.properties
+            echo "Keystore decoded."
+          else
+            echo "WARNING: KEYSTORE_BASE64 not set, release APK will be unsigned."
+          fi
+          echo "local.properties written (AMAP_KEY set: $([ -n "${AMAP_KEY:-}" ] && echo yes || echo no))."
+
+      - name: Build release APK
+        run: gradle assembleRelease --no-daemon --stacktrace
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: ridemap-release
+          path: app/build/outputs/apk/release/*.apk
+          if-no-files-found: error

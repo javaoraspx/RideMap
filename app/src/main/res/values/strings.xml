@@ -1,0 +1,28 @@
+<resources>
+    <string name="app_name">骑行地图</string>
+    <string name="search_hint">输入目的地名称，如 公园</string>
+    <string name="search">搜索</string>
+    <string name="overview">全程预览</string>
+    <string name="speed">速度</string>
+    <string name="duration">骑行时间</string>
+    <string name="distance">里程</string>
+    <string name="start_ride">开始骑行</string>
+    <string name="stop_ride">结束骑行</string>
+    <string name="history">历史记录</string>
+    <string name="back">返回</string>
+    <string name="guidance">导航引导</string>
+    <string name="no_result">没有找到相关地点</string>
+    <string name="search_failed">搜索失败，请检查网络或高德 Key</string>
+    <string name="locating">正在定位…</string>
+    <string name="locate_failed">定位失败，请检查定位权限与 GPS</string>
+    <string name="route_failed">骑行路线规划失败</string>
+    <string name="need_location_permission">需要定位权限才能记录骑行</string>
+    <string name="ride_saved">骑行记录已保存</string>
+    <string name="ride_too_short">距离过短，本次未保存</string>
+    <string name="empty_history">暂无骑行记录</string>
+    <string name="delete">删除</string>
+    <string name="km">km</string>
+    <string name="kmh">km/h</string>
+    <string name="zero">0.0</string>
+    <string name="detail">骑行详情</string>
+</resources>

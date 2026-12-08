@@ -1,0 +1,321 @@
+package com.hello.ridemap.ui
+
+import android.app.Application
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import com.amap.api.maps.model.LatLng
+import com.amap.api.services.core.LatLonPoint
+import com.amap.api.services.poisearch.PoiResult
+import com.amap.api.services.poisearch.PoiSearch
+import com.amap.api.services.route.RideRouteResult
+import com.amap.api.services.route.RouteSearch
+import com.hello.ridemap.data.RideDatabase
+import com.hello.ridemap.data.RideRepository
+import com.hello.ridemap.location.LocationSample
+import com.hello.ridemap.location.RideLocationBus
+import com.hello.ridemap.model.PoiPlace
+import com.hello.ridemap.model.RideRecord
+import com.hello.ridemap.model.RouteInfo
+import com.hello.ridemap.model.RouteStepInfo
+import com.hello.ridemap.model.TrackPoint
+import com.hello.ridemap.util.GeoUtils
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+
+class MainViewModel(app: Application) : AndroidViewModel(app) {
+
+    private val repository = RideRepository(RideDatabase.get(app).rideDao())
+    val allRecords = repository.allRecords
+
+    private val _poiList = MutableStateFlow<List<PoiPlace>>(emptyList())
+    val poiList: StateFlow<List<PoiPlace>> = _poiList.asStateFlow()
+
+    private val _route = MutableStateFlow<RouteInfo?>(null)
+    val route: StateFlow<RouteInfo?> = _route.asStateFlow()
+
+    private val _destination = MutableStateFlow<PoiPlace?>(null)
+    val destination: StateFlow<PoiPlace?> = _destination.asStateFlow()
+
+    private val _currentLatLng = MutableStateFlow<LatLng?>(null)
+    val currentLatLng: StateFlow<LatLng?> = _currentLatLng.asStateFlow()
+
+    private val _speed = MutableStateFlow(0f)
+    val speed: StateFlow<Float> = _speed.asStateFlow()
+
+    private val _durationSeconds = MutableStateFlow(0L)
+    val durationSeconds: StateFlow<Long> = _durationSeconds.asStateFlow()
+
+    private val _distanceMeters = MutableStateFlow(0.0)
+    val distanceMeters: StateFlow<Double> = _distanceMeters.asStateFlow()
+
+    private val _riding = MutableStateFlow(false)
+    val riding: StateFlow<Boolean> = _riding.asStateFlow()
+
+    private val _trackPath = MutableStateFlow<List<LatLng>>(emptyList())
+    val trackPath: StateFlow<List<LatLng>> = _trackPath.asStateFlow()
+
+    private val _guidance = MutableStateFlow("搜索目的地后开始骑行")
+    val guidance: StateFlow<String> = _guidance.asStateFlow()
+
+    private val _toast = MutableSharedFlow<String>(extraBufferCapacity = 8)
+    val toast: SharedFlow<String> = _toast.asSharedFlow()
+
+    private val _searching = MutableStateFlow(false)
+    val searching: StateFlow<Boolean> = _searching.asStateFlow()
+
+    private val trackPoints = mutableListOf<TrackPoint>()
+    private var lastSample: LocationSample? = null
+    private var timerJob: Job? = null
+    private var rideStartTime = 0L
+    private var smoothedSpeed = 0f
+
+    init {
+        viewModelScope.launch {
+            RideLocationBus.locations.collect { sample -> onLocation(sample) }
+        }
+    }
+
+    fun search(keyword: String) {
+        val text = keyword.trim()
+        if (text.isEmpty()) return
+        _searching.value = true
+        val query = PoiSearch.Query(text, "", "")
+        query.pageSize = 20
+        query.pageNum = 0
+        val search = PoiSearch(getApplication(), query)
+        search.setOnPoiSearchListener(object : PoiSearch.OnPoiSearchListener {
+            override fun onPoiSearched(result: PoiResult?, rcode: Int) {
+                _searching.value = false
+                if (rcode == 1000 && result != null) {
+                    val list = result.pois?.map { poi ->
+                        val p = poi.latLonPoint
+                        PoiPlace(
+                            name = poi.title ?: "",
+                            address = poi.snippet ?: "",
+                            lat = p?.latitude ?: 0.0,
+                            lng = p?.longitude ?: 0.0,
+                            distance = poi.distance
+                        )
+                    }?.filter { it.lat != 0.0 || it.lng != 0.0 }.orEmpty()
+                    _poiList.value = list
+                    if (list.isEmpty()) _toast.tryEmit("没有找到相关地点")
+                } else {
+                    _poiList.value = emptyList()
+                    _toast.tryEmit("搜索失败，请检查网络或高德 Key（错误码 $rcode）")
+                }
+            }
+
+            override fun onPoiItemSearched(poi: com.amap.api.services.poisearch.PoiItem?, rcode: Int) {
+                _searching.value = false
+            }
+        })
+        search.searchPOIAsyn()
+    }
+
+    fun clearSearch() {
+        _poiList.value = emptyList()
+    }
+
+    fun delete(record: com.hello.ridemap.model.RideRecord) {
+        viewModelScope.launch { repository.delete(record) }
+    }
+
+    suspend fun getRide(id: Long) = repository.getRide(id)
+
+    fun selectDestination(place: PoiPlace) {
+        _destination.value = place
+        _poiList.value = emptyList()
+        _guidance.value = "正在规划骑行路线…"
+        planRoute(place)
+    }
+
+    private fun planRoute(place: PoiPlace) {
+        val from = _currentLatLng.value
+        if (from == null) {
+            _toast.tryEmit("正在定位，请稍候再试")
+            _guidance.value = "正在定位…"
+            return
+        }
+        val routeSearch = RouteSearch(getApplication())
+        val fromAndTo = RouteSearch.FromAndTo(
+            LatLonPoint(from.latitude, from.longitude),
+            LatLonPoint(place.lat, place.lng)
+        )
+        val query = RouteSearch.RideRouteQuery(fromAndTo)
+        routeSearch.setRouteSearchListener(object : RouteSearch.OnRouteSearchListener {
+            override fun onBusRouteSearched(result: com.amap.api.services.route.BusRouteResult?, code: Int) {}
+            override fun onDriveRouteSearched(result: com.amap.api.services.route.DriveRouteResult?, code: Int) {}
+            override fun onWalkRouteSearched(result: com.amap.api.services.route.WalkRouteResult?, code: Int) {}
+
+            override fun onRideRouteSearched(result: RideRouteResult?, code: Int) {
+                if (code != 1000 || result == null || result.paths.isNullOrEmpty()) {
+                    _guidance.value = "骑行路线规划失败"
+                    _toast.tryEmit("骑行路线规划失败（错误码 $code）")
+                    return
+                }
+                val path = result.paths[0]
+                val points = mutableListOf<LatLng>()
+                val steps = mutableListOf<RouteStepInfo>()
+                path.steps?.forEach { step ->
+                    val stepPoints = step.polyline?.map { LatLng(it.latitude, it.longitude) }.orEmpty()
+                    val start = points.size
+                    points.addAll(stepPoints)
+                    steps.add(
+                        RouteStepInfo(
+                            instruction = step.instruction ?: "继续骑行",
+                            road = step.road ?: "",
+                            action = step.action ?: "",
+                            lengthMeters = step.distance,
+                            startIndex = start,
+                            endIndex = points.size - 1
+                        )
+                    )
+                }
+                if (points.size < 2) {
+                    _guidance.value = "骑行路线规划失败"
+                    return
+                }
+                _route.value = RouteInfo(
+                    points = points,
+                    distanceMeters = path.distance,
+                    durationSeconds = path.duration,
+                    steps = steps
+                )
+                _guidance.value = "路线已规划，点击「开始骑行」出发"
+                _toast.tryEmit("路线已规划：${GeoUtils.formatDistance(path.distance.toDouble())} km")
+            }
+        })
+        routeSearch.calculateRideRouteAsyn(query)
+    }
+
+    fun startRide() {
+        if (_riding.value) return
+        if (_destination.value == null) {
+            _toast.tryEmit("请先搜索并选择目的地")
+            return
+        }
+        trackPoints.clear()
+        _trackPath.value = emptyList()
+        lastSample = null
+        smoothedSpeed = 0f
+        _speed.value = 0f
+        _durationSeconds.value = 0L
+        _distanceMeters.value = 0.0
+        rideStartTime = System.currentTimeMillis()
+        _riding.value = true
+        _guidance.value = "骑行已开始，正在记录轨迹"
+        timerJob = viewModelScope.launch {
+            while (true) {
+                kotlinx.coroutines.delay(1000)
+                _durationSeconds.value = (System.currentTimeMillis() - rideStartTime) / 1000
+            }
+        }
+    }
+
+    fun stopRide() {
+        if (!_riding.value) return
+        _riding.value = false
+        timerJob?.cancel()
+        timerJob = null
+
+        val distance = _distanceMeters.value
+        if (trackPoints.size < 2 || distance < 10.0) {
+            _toast.tryEmit("距离过短，本次未保存")
+            return
+        }
+        val dest = _destination.value
+        val first = trackPoints.first()
+        val last = trackPoints.last()
+        val record = RideRecord(
+            startTime = rideStartTime,
+            endTime = System.currentTimeMillis(),
+            durationMillis = _durationSeconds.value * 1000,
+            distanceMeters = distance,
+            startLat = first.lat,
+            startLng = first.lng,
+            endLat = last.lat,
+            endLng = last.lng,
+            destination = dest?.name ?: "未命名目的地"
+        )
+        viewModelScope.launch {
+            repository.saveRide(record, trackPoints)
+            _toast.tryEmit("骑行记录已保存")
+        }
+    }
+
+    private fun onLocation(sample: LocationSample) {
+        if (sample.errorCode != 0) {
+            if (_currentLatLng.value == null) _toast.tryEmit("定位失败，请检查定位权限与 GPS")
+            return
+        }
+        val here = LatLng(sample.lat, sample.lng)
+        _currentLatLng.value = here
+
+        if (!_riding.value) return
+
+        // 过滤精度过差的定位点
+        if (sample.accuracy > 100f) return
+
+        val previous = lastSample
+        if (previous != null) {
+            val delta = GeoUtils.distance(previous.lat, previous.lng, sample.lat, sample.lng)
+            // 过滤跳点：单次位移超过 200 米视为漂移
+            if (delta in 0.0..200.0) {
+                _distanceMeters.value += delta
+            }
+        }
+        lastSample = sample
+
+        // 速度平滑：新采样占 30%，抑制 GPS 抖动
+        val speedKmh = (sample.speed * 3.6f).coerceIn(0f, 120f)
+        smoothedSpeed = if (smoothedSpeed == 0f) speedKmh else smoothedSpeed * 0.7f + speedKmh * 0.3f
+        _speed.value = smoothedSpeed
+
+        trackPoints.add(
+            TrackPoint(
+                lat = sample.lat,
+                lng = sample.lng,
+                time = sample.time,
+                speed = sample.speed,
+                accuracy = sample.accuracy
+            )
+        )
+        _trackPath.value = trackPoints.map { LatLng(it.lat, it.lng) }
+        updateGuidance(here)
+    }
+
+    private fun updateGuidance(here: LatLng) {
+        val info = _route.value ?: return
+        var nearest = 0
+        var minDist = Double.MAX_VALUE
+        for (i in info.points.indices) {
+            val p = info.points[i]
+            val d = GeoUtils.distance(here.latitude, here.longitude, p.latitude, p.longitude)
+            if (d < minDist) {
+                minDist = d
+                nearest = i
+            }
+        }
+        val step = info.steps.firstOrNull { nearest in it.startIndex..it.endIndex }
+        val instruction = step?.let {
+            buildString {
+                append(it.instruction)
+                if (it.road.isNotBlank()) append(" · ").append(it.road)
+                if (it.lengthMeters > 0f) append(" ${it.lengthMeters.toInt()} m")
+            }
+        } ?: "沿规划路线继续骑行"
+        var remaining = 0.0
+        for (i in nearest until info.points.size - 1) {
+            val a = info.points[i]
+            val b = info.points[i + 1]
+            remaining += GeoUtils.distance(a.latitude, a.longitude, b.latitude, b.longitude)
+        }
+        _guidance.value = "$instruction ｜ 剩余 ${GeoUtils.formatDistance(remaining)} km"
+    }
+}
