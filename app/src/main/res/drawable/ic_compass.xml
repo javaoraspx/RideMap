@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="48"
+    android:viewportHeight="48">
+    <!-- 指南针外圈 -->
+    <path
+        android:pathData="M24,4 A20,20 0 1,1 23.9,4 Z"
+        android:fillColor="#00000000"
+        android:strokeColor="#FF1976D2"
+        android:strokeWidth="3" />
+    <!-- 指北红针 -->
+    <path
+        android:pathData="M24,9 L29,25 L24,21 L19,25 Z"
+        android:fillColor="#FFF44336" />
+    <!-- 指南灰针 -->
+    <path
+        android:pathData="M24,39 L19,23 L24,27 L29,23 Z"
+        android:fillColor="#FF9E9E9E" />
+</vector>

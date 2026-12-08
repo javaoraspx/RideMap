@@ -1,10 +1,8 @@
 package com.hello.ridemap.ui
 
 import android.content.Intent
-import android.net.Uri
-import android.os.Build
+import android.location.Location
 import android.os.Bundle
-import android.provider.Settings
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
@@ -20,24 +18,23 @@ import com.amap.api.location.AMapLocationClientOption
 import com.amap.api.location.AMapLocationListener
 import com.amap.api.maps.AMap
 import com.amap.api.maps.CameraUpdateFactory
+import com.amap.api.maps.LocationSource
 import com.amap.api.maps.model.BitmapDescriptorFactory
 import com.amap.api.maps.model.LatLng
 import com.amap.api.maps.model.LatLngBounds
 import com.amap.api.maps.model.Marker
 import com.amap.api.maps.model.MarkerOptions
+import com.amap.api.maps.model.MyLocationStyle
 import com.amap.api.maps.model.Polyline
 import com.amap.api.maps.model.PolylineOptions
 import com.hello.ridemap.R
 import com.hello.ridemap.databinding.FragmentRideBinding
 import com.hello.ridemap.location.RideLocationService
+import com.hello.ridemap.util.AppPrefs
 import com.hello.ridemap.util.GeoUtils
-import com.hello.ridemap.util.checkForUpdate
-import com.hello.ridemap.util.downloadApk
-import com.hello.ridemap.util.isNewerVersion
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
-class RideFragment : Fragment() {
+class RideFragment : Fragment(), LocationSource {
 
     private var _binding: FragmentRideBinding? = null
     private val binding get() = _binding!!
@@ -49,9 +46,11 @@ class RideFragment : Fragment() {
     private var routeLine: Polyline? = null
     private var trackLine: Polyline? = null
     private var overviewRouteLine: Polyline? = null
-    private var mainMarker: Marker? = null
     private var overviewMarker: Marker? = null
     private var oneShotLocationClient: AMapLocationClient? = null
+
+    // 高德原生定位图层回调，用于把定位点喂给地图（含方向角）
+    private var locationListener: LocationSource.OnLocationChangedListener? = null
 
     private val poiAdapter = PoiAdapter { place ->
         viewModel.selectDestination(place)
@@ -82,6 +81,13 @@ class RideFragment : Fragment() {
         setupViews()
         observeState()
         locateOnce()
+        applyDisplaySettings()
+    }
+
+    /** 应用显示设置：全程预览开关 */
+    private fun applyDisplaySettings() {
+        binding.overviewCard.visibility =
+            if (AppPrefs.showOverview(requireContext())) View.VISIBLE else View.GONE
     }
 
     /** 进入界面先做一次定位，把地图移到当前位置 */
@@ -94,7 +100,8 @@ class RideFragment : Fragment() {
                     val here = LatLng(loc.latitude, loc.longitude)
                     mainMap.animateCamera(CameraUpdateFactory.newLatLngZoom(here, 16f))
                     updateCurrentMarker(here)
-                    viewModel.setCurrentLocation(here, loc.city ?: "")
+                    viewModel.setCurrentLocation(here, loc.city ?: "", loc.bearing)
+                    feedMyLocation(loc.latitude, loc.longitude, loc.bearing)
                     client.stopLocation()
                 }
             })
@@ -102,6 +109,7 @@ class RideFragment : Fragment() {
                 locationMode = AMapLocationClientOption.AMapLocationMode.Hight_Accuracy
                 isOnceLocation = true
                 isNeedAddress = true
+                isSensorEnable = true
             })
             client.startLocation()
         } catch (_: Exception) {
@@ -118,10 +126,25 @@ class RideFragment : Fragment() {
 
     private fun setupMaps() {
         mainMap.uiSettings.apply {
-            isZoomControlsEnabled = true
+            isZoomControlsEnabled = false
             isCompassEnabled = true
             isMyLocationButtonEnabled = false
         }
+        // 原生定位图层：蓝色箭头 + 车头朝上（LOCATION_TYPE_LOCATION_ROTATE）
+        mainMap.setLocationSource(this)
+        mainMap.setMyLocationStyle(
+            MyLocationStyle().apply {
+                myLocationType(MyLocationStyle.LOCATION_TYPE_LOCATION_ROTATE)
+                interval(1000L)
+                radiusFillColor(0x3364B5F6.toInt())
+                strokeColor(0xFFFFFFFF.toInt())
+                myLocationIcon(
+                    BitmapDescriptorFactory.fromResource(com.hello.ridemap.R.drawable.ic_nav_arrow)
+                )
+                anchor(0.5f, 0.5f)
+            }
+        )
+        mainMap.isMyLocationEnabled = true
         // 缩略图：轻量、不可交互，只显示全程路线
         overviewMap.uiSettings.apply {
             isZoomControlsEnabled = false
@@ -129,8 +152,31 @@ class RideFragment : Fragment() {
             isZoomGesturesEnabled = false
             isRotateGesturesEnabled = false
             isTiltGesturesEnabled = false
+            isCompassEnabled = false
         }
         mainMap.moveCamera(CameraUpdateFactory.zoomTo(15f))
+    }
+
+    // ---- LocationSource：把定位点（含方向）喂给高德定位图层 ----
+    override fun activate(listener: LocationSource.OnLocationChangedListener) {
+        locationListener = listener
+    }
+
+    override fun deactivate() {
+        locationListener = null
+    }
+
+    /** 构造带方向角的 android.location.Location 供地图定位图层使用 */
+    private fun feedMyLocation(lat: Double, lng: Double, bearing: Float) {
+        val listener = locationListener ?: return
+        val loc = Location("ridemap").apply {
+            latitude = lat
+            longitude = lng
+            this.bearing = bearing
+            accuracy = 5f
+            time = System.currentTimeMillis()
+        }
+        listener.onLocationChanged(loc)
     }
 
     private fun setupViews() {
@@ -164,10 +210,22 @@ class RideFragment : Fragment() {
             if (viewModel.riding.value) {
                 viewModel.stopRide()
                 RideLocationService.stop(requireContext())
+                // 结束骑行：恢复正北朝上
+                mainMap.setMyLocationType(MyLocationStyle.LOCATION_TYPE_SHOW)
+                mainMap.moveCamera(CameraUpdateFactory.changeBearing(0f))
             } else {
                 viewModel.startRide()
-                if (viewModel.riding.value) RideLocationService.start(requireContext())
+                if (viewModel.riding.value) {
+                    RideLocationService.start(requireContext())
+                    // 开始骑行：车头朝上跟随
+                    mainMap.setMyLocationType(MyLocationStyle.LOCATION_TYPE_LOCATION_ROTATE)
+                }
             }
+        }
+
+        // 罗盘按钮：地图归位正北
+        binding.btnCompass.setOnClickListener {
+            mainMap.moveCamera(CameraUpdateFactory.changeBearing(0f))
         }
 
         binding.btnLocate.setOnClickListener {
@@ -176,51 +234,8 @@ class RideFragment : Fragment() {
             }
         }
 
-        binding.btnCheckUpdate.setOnClickListener { checkUpdate() }
-
         binding.btnSettings.setOnClickListener {
             startActivity(Intent(requireContext(), com.hello.ridemap.SettingsActivity::class.java))
-        }
-    }
-
-    private fun checkUpdate() {
-        binding.btnCheckUpdate.isEnabled = false
-        viewLifecycleOwner.lifecycleScope.launch {
-            val update = checkForUpdate()
-            withContext(kotlinx.coroutines.Dispatchers.Main) {
-                binding.btnCheckUpdate.isEnabled = true
-                if (update == null) {
-                    Toast.makeText(requireContext(), R.string.update_check_failed, Toast.LENGTH_SHORT).show()
-                    return@withContext
-                }
-                val currentVersion = try {
-                    @Suppress("DEPRECATION")
-                    requireContext().packageManager.getPackageInfo(requireContext().packageName, 0).versionName ?: "1.0.0"
-                } catch (_: Exception) {
-                    "1.0.0"
-                }
-                if (isNewerVersion(update.versionName, currentVersion)) {
-                    androidx.appcompat.app.AlertDialog.Builder(requireContext())
-                        .setTitle(getString(R.string.update_available, update.tag))
-                        .setMessage(update.notes.ifBlank { "发现新版本，是否下载安装？" })
-                        .setPositiveButton(R.string.update_confirm) { _, _ ->
-                            ensureInstallPermission()
-                            downloadApk(requireContext(), update)
-                        }
-                        .setNegativeButton(android.R.string.cancel, null)
-                        .show()
-                } else {
-                    Toast.makeText(requireContext(), R.string.update_latest, Toast.LENGTH_SHORT).show()
-                }
-            }
-        }
-    }
-
-    /** Android 8+ 需要授予安装未知来源应用权限 */
-    private fun ensureInstallPermission() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !requireContext().packageManager.canRequestPackageInstalls()) {
-            Toast.makeText(requireContext(), R.string.need_install_permission, Toast.LENGTH_LONG).show()
-            startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${requireContext().packageName}")))
         }
     }
 
@@ -244,6 +259,13 @@ class RideFragment : Fragment() {
                     viewModel.currentLatLng.collect { latLng ->
                         if (latLng == null) return@collect
                         updateCurrentMarker(latLng)
+                        feedMyLocation(latLng.latitude, latLng.longitude, viewModel.bearing.value)
+                    }
+                }
+                launch {
+                    viewModel.bearing.collect { bearing ->
+                        val latLng = viewModel.currentLatLng.value ?: return@collect
+                        feedMyLocation(latLng.latitude, latLng.longitude, bearing)
                     }
                 }
                 launch {
@@ -323,17 +345,12 @@ class RideFragment : Fragment() {
     }
 
     private fun updateCurrentMarker(latLng: LatLng) {
-        val icon = BitmapDescriptorFactory.defaultMarker(BitmapDescriptorFactory.HUE_AZURE)
-        if (mainMarker == null) {
-            mainMarker = mainMap.addMarker(
-                MarkerOptions().position(latLng).title("当前位置").icon(icon)
-            )
-        } else {
-            mainMarker?.position = latLng
-        }
+        // 主地图当前位置由高德原生定位图层（蓝色方向箭头）显示，无需自定义 marker
+        val icon = BitmapDescriptorFactory.fromResource(com.hello.ridemap.R.drawable.ic_nav_arrow)
         if (overviewMarker == null) {
             overviewMarker = overviewMap.addMarker(
                 MarkerOptions().position(latLng).title("当前位置").icon(icon)
+                    .anchor(0.5f, 0.5f)
             )
         } else {
             overviewMarker?.position = latLng
@@ -358,6 +375,7 @@ class RideFragment : Fragment() {
         super.onResume()
         binding.mapView.onResume()
         binding.overviewMapView.onResume()
+        applyDisplaySettings()
     }
 
     override fun onPause() {

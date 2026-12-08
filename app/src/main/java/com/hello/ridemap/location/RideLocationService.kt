@@ -38,7 +38,8 @@ data class LocationSample(
     val time: Long,
     val errorCode: Int,
     val errorInfo: String,
-    val city: String = ""
+    val city: String = "",
+    val bearing: Float = 0f
 )
 
 /** 前台定位服务：保证骑行过程中持续采集定位点 */
@@ -57,7 +58,8 @@ class RideLocationService : Service() {
                 time = loc.time,
                 errorCode = loc.errorCode,
                 errorInfo = loc.errorInfo ?: "",
-                city = loc.city ?: ""
+                city = loc.city ?: "",
+                bearing = loc.bearing
             )
         )
     }
@@ -74,6 +76,7 @@ class RideLocationService : Service() {
                     interval = 1500L
                     isOnceLocation = false
                     isNeedAddress = true
+                    isSensorEnable = true
                     isMockEnable = false
                     httpTimeOut = 20000L
                 })

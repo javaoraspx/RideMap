@@ -48,6 +48,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val _currentCity = MutableStateFlow("")
     val currentCity: StateFlow<String> = _currentCity.asStateFlow()
 
+    private val _bearing = MutableStateFlow(0f)
+    val bearing: StateFlow<Float> = _bearing.asStateFlow()
+
     private val _speed = MutableStateFlow(0f)
     val speed: StateFlow<Float> = _speed.asStateFlow()
 
@@ -128,9 +131,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** 由界面单次定位结果设置当前位置，作为骑行路线起点与搜索城市 */
-    fun setCurrentLocation(latLng: LatLng, city: String = "") {
+    fun setCurrentLocation(latLng: LatLng, city: String = "", bearing: Float = 0f) {
         _currentLatLng.value = latLng
         if (city.isNotBlank()) _currentCity.value = city
+        _bearing.value = bearing
     }
 
     fun delete(record: com.hello.ridemap.model.RideRecord) {
@@ -268,6 +272,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val here = LatLng(sample.lat, sample.lng)
         _currentLatLng.value = here
         if (sample.city.isNotBlank()) _currentCity.value = sample.city
+        _bearing.value = sample.bearing
 
         if (!_riding.value) return
 

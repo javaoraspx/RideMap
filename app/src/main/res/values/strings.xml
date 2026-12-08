@@ -45,4 +45,9 @@
     <string name="key_missing_title">需要配置高德 Key</string>
     <string name="key_missing_msg">首次使用请在设置中填写高德地图 Key（需在高德开放平台用下方包名和 SHA1 申请）。</string>
     <string name="open_settings">去设置</string>
+    <string name="display_settings">显示设置</string>
+    <string name="show_overview">显示全程预览</string>
+    <string name="show_overview_hint">骑行时右上角显示全程路线缩略图</string>
+    <string name="about_update">版本与更新</string>
+    <string name="btn_check_update">检查新版本</string>
 </resources>
