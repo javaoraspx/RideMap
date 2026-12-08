@@ -233,7 +233,7 @@
         </LinearLayout>
     </com.google.android.material.card.MaterialCardView>
 
-    <!-- 罗盘按钮：正北归位 -->
+    <!-- 罗盘按钮：正北归位（小号半透明，不抢眼） -->
     <com.google.android.material.floatingactionbutton.FloatingActionButton
         android:id="@+id/btnCompass"
         android:layout_width="wrap_content"
@@ -241,10 +241,13 @@
         android:layout_gravity="top|start"
         android:layout_marginStart="12dp"
         android:layout_marginTop="232dp"
+        android:alpha="0.85"
         android:contentDescription="正北归位"
+        app:backgroundTint="@color/panel_bg"
         app:srcCompat="@drawable/ic_compass"
         app:tint="@color/accent"
-        app:fabSize="mini" />
+        app:fabSize="mini"
+        app:elevation="4dp" />
 
     <!-- 底部导航引导条：转向信息 + 剩余里程 + 主操作 -->
     <com.google.android.material.card.MaterialCardView
