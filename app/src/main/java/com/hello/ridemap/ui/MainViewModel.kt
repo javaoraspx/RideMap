@@ -279,6 +279,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
         trackPoints.add(
             TrackPoint(
+                recordId = 0L,
                 lat = sample.lat,
                 lng = sample.lng,
                 time = sample.time,

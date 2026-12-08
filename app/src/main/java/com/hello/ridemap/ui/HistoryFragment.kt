@@ -11,6 +11,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.recyclerview.widget.LinearLayoutManager
+import com.hello.ridemap.R
 import com.hello.ridemap.databinding.FragmentHistoryBinding
 import com.hello.ridemap.model.RideRecord
 import kotlinx.coroutines.launch
