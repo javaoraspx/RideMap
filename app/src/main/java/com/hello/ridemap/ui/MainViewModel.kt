@@ -31,6 +31,13 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 
+/** 骑行定位采信阈值：抑制室内 WiFi/基站定位漂移造成的虚假速度与里程 */
+private const val GPS_ACCURACY_LIMIT = 35f      // 精度优于 35m 的坐标才计入里程/速度
+private const val MIN_MOVE_METERS = 2.0         // 相邻点位移小于 2m 视为静止抖动
+private const val MAX_RIDE_SPEED_MPS = 16.7f    // 位移合理性上限 60km/h
+private const val MAX_RIDE_SPEED_KMH = 60f
+private const val MIN_SPEED_KMH = 3f            // 速度死区：低于 3km/h 归零
+
 class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     private val repository = RideRepository(RideDatabase.get(app).rideDao())
@@ -351,39 +358,50 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         if (sample.city.isNotBlank()) _currentCity.value = sample.city
         _bearing.value = sample.bearing
         _accuracy.value = sample.accuracy
-        _poorGps.value = sample.accuracy > 60f
+        _poorGps.value = sample.accuracy > GPS_ACCURACY_LIMIT
 
         if (!_riding.value) return
 
-        // 过滤精度过差的定位点
-        if (sample.accuracy > 100f) return
+        // 精度过差的坐标（室内 WiFi/基站定位常达 30~100m）会随机漂移，
+        // 这类点只用于地图上显示位置，绝不用于里程/速度，否则室内调试会凭空产生速度和里程。
+        if (sample.accuracy > GPS_ACCURACY_LIMIT) return
 
         val previous = lastSample
-        var displacementSpeedKmh = 0f
+        var trustedDelta = 0.0
+        var dt = 0f
         if (previous != null) {
             val delta = GeoUtils.distance(previous.lat, previous.lng, sample.lat, sample.lng)
-            // 过滤跳点：单次位移超过 200 米视为漂移
-            if (delta in 0.0..200.0) {
+            dt = ((sample.time - previous.time) / 1000.0).toFloat()
+            // 位移合理性：按骑行上限 60km/h + 5m 容差，超时或超距视为跳点；
+            // 小于 2m 视为静止抖动，均不计入里程
+            val maxDelta = MAX_RIDE_SPEED_MPS * dt + 5.0
+            if (dt in 0.2f..5f && delta in MIN_MOVE_METERS..maxDelta) {
+                trustedDelta = delta
                 _distanceMeters.value += delta
-                val dt = ((sample.time - previous.time) / 1000.0).toFloat()
-                if (dt > 0.2f) {
-                    displacementSpeedKmh = (delta.toFloat() / dt * 3.6f).coerceIn(0f, 120f)
-                }
             }
         }
         lastSample = sample
 
-        // 速度来源：高德 speed 与位移推算取较大值（高德在低速时常返回 0）
-        val gpsSpeedKmh = (sample.speed * 3.6f).coerceIn(0f, 120f)
-        val rawSpeed = maxOf(gpsSpeedKmh, displacementSpeedKmh)
-        smoothedSpeed = if (smoothedSpeed == 0f) rawSpeed else smoothedSpeed * 0.7f + rawSpeed * 0.3f
+        // 速度以高德多普勒测速为准（漂移坐标几乎不影响它，室内静止时接近 0）；
+        // 位移推算仅在位移可信时兜底（高德低速偶发返回 0 的情况）
+        val gpsSpeedKmh = (sample.speed * 3.6f).coerceIn(0f, MAX_RIDE_SPEED_KMH)
+        val displacementSpeedKmh = if (trustedDelta > 0.0 && dt > 0.2f) {
+            (trustedDelta.toFloat() / dt * 3.6f).coerceIn(0f, MAX_RIDE_SPEED_KMH)
+        } else 0f
+        val targetSpeed = maxOf(gpsSpeedKmh, displacementSpeedKmh)
+        // 静止死区：两者都低于 3km/h 直接归零，抑制抖动造成的非零速度
+        val rawSpeed = if (targetSpeed < MIN_SPEED_KMH) 0f else targetSpeed
+        smoothedSpeed = when {
+            rawSpeed == 0f -> 0f
+            smoothedSpeed == 0f -> rawSpeed
+            else -> smoothedSpeed * 0.7f + rawSpeed * 0.3f
+        }
         _speed.value = smoothedSpeed
         if (smoothedSpeed > _maxSpeed.value) _maxSpeed.value = smoothedSpeed
         val elapsedSec = _durationSeconds.value
         if (elapsedSec > 0) {
             val avg = (_distanceMeters.value / elapsedSec * 3.6).toFloat()
             _avgSpeed.value = avg
-            // 保证最高速不低于均速（低速样本下位移推算更可信）
             if (avg > _maxSpeed.value) _maxSpeed.value = avg
         }
 
@@ -426,7 +444,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         // 导航朝向：移动中用车头方向（真实 GPS bearing），静止/低速时沿路线前方朝前
         val currentSpeed = _speed.value
         val routeHeading = routeHeadingAt(info.points, nearest)
-        if (currentSpeed >= 1.5f && _bearing.value in 0f..360f) {
+        if (currentSpeed >= MIN_SPEED_KMH && _bearing.value in 0f..360f) {
             _navigationBearing.value = _bearing.value
         } else if (routeHeading != null) {
             _navigationBearing.value = routeHeading

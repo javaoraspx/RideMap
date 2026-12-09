@@ -4,7 +4,6 @@ import android.content.Context
 import android.content.Intent
 import android.location.Location
 import android.os.Bundle
-import android.speech.tts.TextToSpeech
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
@@ -38,9 +37,6 @@ import com.hello.ridemap.model.Maneuver
 import com.hello.ridemap.util.AppPrefs
 import com.hello.ridemap.util.GeoUtils
 import kotlinx.coroutines.launch
-import kotlin.math.atan2
-import kotlin.math.cos
-import kotlin.math.sin
 import java.util.Locale
 
 class RideFragment : Fragment(), LocationSource {
@@ -53,26 +49,13 @@ class RideFragment : Fragment(), LocationSource {
     private lateinit var overviewMap: AMap
 
     private var routeLine: Polyline? = null
+    private var routeHalo: Polyline? = null
     private var trackLine: Polyline? = null
     private var overviewRouteLine: Polyline? = null
     private var overviewMarker: Marker? = null
     private var oneShotLocationClient: AMapLocationClient? = null
 
-    // 导航态：方向扇形、路线流向箭头、语音播报
-    private var coneMarker: Marker? = null
-    private val routeArrowMarkers = mutableListOf<Marker>()
-    private var textToSpeech: TextToSpeech? = null
-    private var ttsReady = false
-    private var voiceEnabled = true
-    private var lastSpokenInstruction = ""
-    private var lastSpeakAt = 0L
-
-    // true = 正北朝上（地图不旋转）；false = 车头/线路朝上跟随
-    private var northUp = false
-    // true = 倾斜俯视（3D）；false = 正俯视（2D）
-    private var tilted = true
-
-    // 高德原生定位图层回调，用于把定位点喂给地图（含方向角）
+    // 高德原生定位图层回调：唯一当前位置指示器（蓝色箭头），方向由导航朝向驱动
     private var locationListener: LocationSource.OnLocationChangedListener? = null
 
     private val poiAdapter = PoiAdapter { place ->
@@ -102,23 +85,9 @@ class RideFragment : Fragment(), LocationSource {
 
         setupMaps()
         setupViews()
-        setupTts()
         observeState()
         locateOnce()
         applyDisplaySettings()
-    }
-
-    /** 初始化系统语音合成：设置中文，初始化完成后才允许播报 */
-    private fun setupTts() {
-        textToSpeech = TextToSpeech(requireContext().applicationContext) { status ->
-            if (status == TextToSpeech.SUCCESS) {
-                val r = textToSpeech?.setLanguage(Locale.CHINA)
-                ttsReady = r != TextToSpeech.LANG_MISSING_DATA &&
-                    r != TextToSpeech.LANG_NOT_SUPPORTED
-            } else {
-                ttsReady = false
-            }
-        }
     }
 
     /** 应用显示设置：全程预览开关（规划态与导航态都生效） */
@@ -167,18 +136,17 @@ class RideFragment : Fragment(), LocationSource {
             try { it.stopLocation(); it.onDestroy() } catch (_: Exception) {}
         }
         oneShotLocationClient = null
-        textToSpeech?.shutdown()
-        textToSpeech = null
         super.onDestroy()
     }
 
     private fun setupMaps() {
         mainMap.uiSettings.apply {
             isZoomControlsEnabled = false
-            isCompassEnabled = true
+            // 已移除罗盘：不显示高德原生罗盘，方向感由车头朝上的地图本身提供
+            isCompassEnabled = false
             isMyLocationButtonEnabled = false
         }
-        // 原生定位图层：规划态跟随位置不旋转；导航态由 startNavigation 切换为车头朝上
+        // 唯一当前位置指示器：高德原生定位图层蓝色箭头，随导航朝向旋转
         mainMap.setLocationSource(this)
         mainMap.setMyLocationStyle(
             MyLocationStyle().apply {
@@ -187,7 +155,7 @@ class RideFragment : Fragment(), LocationSource {
                 radiusFillColor(0x3364B5F6.toInt())
                 strokeColor(0xFFFFFFFF.toInt())
                 myLocationIcon(
-                    BitmapDescriptorFactory.fromResource(com.hello.ridemap.R.drawable.ic_nav_arrow)
+                    BitmapDescriptorFactory.fromResource(R.drawable.ic_nav_arrow)
                 )
                 anchor(0.5f, 0.5f)
             }
@@ -260,13 +228,7 @@ class RideFragment : Fragment(), LocationSource {
 
         binding.btnRide.setOnClickListener { startNavigation() }
         binding.btnCloseNav.setOnClickListener { confirmStopRide() }
-
-        // 罗盘：车头朝上 / 正北朝上；3D/2D：倾斜俯视 / 正俯视
-        binding.btnCompass.setOnClickListener { toggleCompass() }
-        binding.btnMapMode.setOnClickListener { toggleTilt() }
         binding.btnSteps.setOnClickListener { showRouteSteps() }
-        binding.btnMute.setOnClickListener { toggleVoice() }
-        binding.btnVoice.setOnClickListener { toggleVoice() }
 
         binding.btnLocate.setOnClickListener {
             viewModel.currentLatLng.value?.let {
@@ -279,32 +241,26 @@ class RideFragment : Fragment(), LocationSource {
         }
     }
 
-    /** 开始导航：收起键盘、隐藏规划态 UI、车头朝上 + 放大俯视，进入"线路朝前" */
+    /** 开始导航：收起键盘、隐藏规划态 UI，地图随导航朝向旋转（线路朝前） */
     private fun startNavigation() {
         hideKeyboard()
         viewModel.startRide()
         if (!viewModel.riding.value) return
         RideLocationService.start(requireContext())
-        northUp = false
-        tilted = true
-        mainMap.mapType = com.amap.api.maps.AMap.MAP_TYPE_NIGHT
-        // LOCATION_ROTATE：地图随定位方向旋转，车头（导航朝向）始终朝上
+        mainMap.mapType = AMap.MAP_TYPE_NIGHT
+        // LOCATION_ROTATE：地图随传入的导航朝向旋转，前方始终朝屏幕上方
         mainMap.setMyLocationType(MyLocationStyle.LOCATION_TYPE_LOCATION_ROTATE)
         val heading = viewModel.navigationBearing.value
         mainMap.moveCamera(CameraUpdateFactory.changeBearing(heading))
-        binding.btnCompass.rotation = -heading
-        binding.tvMapMode.text = getString(R.string.map_3d)
-        lastSpokenInstruction = ""
-        lastSpeakAt = 0L
         viewModel.currentLatLng.value?.let {
-            // 导航放大 + 倾斜俯视，转弯/直行看得更清楚（骑行无真车道级，用放大俯视替代）
+            feedMyLocation(it.latitude, it.longitude, heading)
+            // 导航放大 + 轻微俯视，转弯/直行看得更清楚
             mainMap.animateCamera(
                 CameraUpdateFactory.newCameraPosition(
                     com.amap.api.maps.model.CameraPosition.builder()
-                        .target(it).zoom(19f).tilt(50f).bearing(heading).build()
+                        .target(it).zoom(19f).tilt(45f).bearing(heading).build()
                 )
             )
-            updateConeMarker(it, heading)
         }
         setNavigationUi(true)
         updateNavStatus()
@@ -325,7 +281,7 @@ class RideFragment : Fragment(), LocationSource {
         viewModel.stopRide()
         viewModel.resetGuidance()
         RideLocationService.stop(requireContext())
-        mainMap.mapType = com.amap.api.maps.AMap.MAP_TYPE_NORMAL
+        mainMap.mapType = AMap.MAP_TYPE_NORMAL
         mainMap.setMyLocationType(MyLocationStyle.LOCATION_TYPE_FOLLOW)
         mainMap.animateCamera(
             CameraUpdateFactory.newCameraPosition(
@@ -334,10 +290,7 @@ class RideFragment : Fragment(), LocationSource {
                     .zoom(16f).tilt(0f).bearing(0f).build()
             )
         )
-        clearNavigationMarkers()
-        // TTS 实例复用，不 shutdown，否则结束一次后语音永久失效
-        northUp = false
-        tilted = true
+        clearNavigationLayer()
         setNavigationUi(false)
     }
 
@@ -351,59 +304,13 @@ class RideFragment : Fragment(), LocationSource {
         binding.navStatusBar.visibility = if (active) View.VISIBLE else View.GONE
         binding.navStatusCard.visibility = if (active) View.VISIBLE else View.GONE
         binding.navStatsBar.visibility = if (active) View.VISIBLE else View.GONE
-        binding.navSideActions.visibility = if (active) View.VISIBLE else View.GONE
         binding.navBottomCard.visibility = if (active) View.VISIBLE else View.GONE
-        binding.btnCompass.visibility = if (active) View.VISIBLE else View.GONE
 
         binding.recyclerPoi.visibility =
             if (active || viewModel.poiList.value.isEmpty()) View.GONE else View.VISIBLE
         // 全程预览：两种状态都遵守设置开关
         binding.overviewCard.visibility =
             if (AppPrefs.showOverview(requireContext())) View.VISIBLE else View.GONE
-    }
-
-    /** 罗盘点击：正北朝上 <-> 车头/线路朝上。两种模式都保持位置跟随，不再卡住地图 */
-    private fun toggleCompass() {
-        northUp = !northUp
-        if (northUp) {
-            // 跟随位置但地图不旋转，bearing 归正北
-            mainMap.setMyLocationType(MyLocationStyle.LOCATION_TYPE_FOLLOW)
-            mainMap.moveCamera(CameraUpdateFactory.changeBearing(0f))
-            binding.btnCompass.rotation = 0f
-            Toast.makeText(requireContext(), R.string.north_up, Toast.LENGTH_SHORT).show()
-        } else {
-            // 恢复车头朝上：地图随导航朝向旋转
-            mainMap.setMyLocationType(MyLocationStyle.LOCATION_TYPE_LOCATION_ROTATE)
-            val heading = viewModel.navigationBearing.value
-            mainMap.moveCamera(CameraUpdateFactory.changeBearing(heading))
-            binding.btnCompass.rotation = -heading
-            Toast.makeText(requireContext(), R.string.follow_heading, Toast.LENGTH_SHORT).show()
-        }
-    }
-
-    /** 3D/2D 视角按钮：倾斜俯视 <-> 正俯视 */
-    private fun toggleTilt() {
-        tilted = !tilted
-        mainMap.animateCamera(CameraUpdateFactory.changeTilt(if (tilted) 50f else 0f))
-        binding.tvMapMode.text = getString(if (tilted) R.string.map_3d else R.string.map_2d)
-        Toast.makeText(
-            requireContext(),
-            if (tilted) R.string.tilt_3d_on else R.string.tilt_2d_on,
-            Toast.LENGTH_SHORT
-        ).show()
-    }
-
-    /** 语音播报开关 */
-    private fun toggleVoice() {
-        voiceEnabled = !voiceEnabled
-        val icon = if (voiceEnabled) R.drawable.ic_volume else R.drawable.ic_volume_off
-        binding.btnMute.setImageResource(icon)
-        binding.ivVoice.setImageResource(icon)
-        Toast.makeText(
-            requireContext(),
-            if (voiceEnabled) R.string.voice_on else R.string.voice_off,
-            Toast.LENGTH_SHORT
-        ).show()
     }
 
     /** 顶部状态：状态条 + 定位质量 + 转向指令 */
@@ -444,7 +351,6 @@ class RideFragment : Fragment(), LocationSource {
         )
         if (viewModel.arrived.value) {
             binding.tvNavStatus.text = "${info.actionText}\n${info.nextText}"
-            speak(getString(R.string.arrived_speak))
             return
         }
         val distance = if (info.distanceMeters >= 1000) {
@@ -453,7 +359,6 @@ class RideFragment : Fragment(), LocationSource {
             "${info.distanceMeters} 米"
         }
         binding.tvNavStatus.text = "$distance 后${info.actionText}\n${info.nextText}"
-        speak("前方$distance${info.actionText}")
     }
 
     /** 剩余秒数 → 主流导航式 "X 分钟" */
@@ -501,17 +406,14 @@ class RideFragment : Fragment(), LocationSource {
                     viewModel.currentLatLng.collect { latLng ->
                         if (latLng == null) return@collect
                         updateCurrentMarker(latLng)
-                        val heading = viewModel.navigationBearing.value
-                        feedMyLocation(latLng.latitude, latLng.longitude, heading)
-                        if (viewModel.riding.value) updateConeMarker(latLng, heading)
+                        // 唯一指示器：把带方向的定位点喂给高德定位图层
+                        feedMyLocation(latLng.latitude, latLng.longitude, viewModel.navigationBearing.value)
                     }
                 }
                 launch {
                     viewModel.navigationBearing.collect { heading ->
                         val latLng = viewModel.currentLatLng.value ?: return@collect
                         feedMyLocation(latLng.latitude, latLng.longitude, heading)
-                        if (!northUp) binding.btnCompass.rotation = -heading
-                        if (viewModel.riding.value) updateConeMarker(latLng, heading)
                     }
                 }
                 launch {
@@ -556,13 +458,6 @@ class RideFragment : Fragment(), LocationSource {
                     viewModel.accuracy.collect { updateNavStatus() }
                 }
                 launch {
-                    viewModel.arrived.collect { arrived ->
-                        if (arrived && viewModel.riding.value) {
-                            speak(getString(R.string.arrived_speak))
-                        }
-                    }
-                }
-                launch {
                     viewModel.remainSeconds.collect { updateNavSummary() }
                 }
                 launch {
@@ -587,26 +482,36 @@ class RideFragment : Fragment(), LocationSource {
         }
     }
 
-    /** 在主地图与缩略图同时绘制全程路线 */
+    /** 在主地图与缩略图同时绘制全程路线：底层白色描边 + 上层蓝色主线，不加满屏箭头 Marker */
     private fun drawRoute(points: List<LatLng>) {
         routeLine?.remove()
+        routeHalo?.remove()
         overviewRouteLine?.remove()
         if (points.size < 2) return
 
-        val mainOptions = PolylineOptions()
-            .addAll(points)
-            .color(0xFF1976D2.toInt())
-            .width(10f)
-            .geodesic(true)
-        routeLine = mainMap.addPolyline(mainOptions)
-        addRouteArrows(points)
+        // 白色描边打底，让路线在深色导航地图上更清晰
+        routeHalo = mainMap.addPolyline(
+            PolylineOptions()
+                .addAll(points)
+                .color(0xB3FFFFFF.toInt())
+                .width(14f)
+                .geodesic(true)
+        )
+        routeLine = mainMap.addPolyline(
+            PolylineOptions()
+                .addAll(points)
+                .color(0xFF1E88E5.toInt())
+                .width(9f)
+                .geodesic(true)
+        )
 
-        val overviewOptions = PolylineOptions()
-            .addAll(points)
-            .color(0xFF1976D2.toInt())
-            .width(6f)
-            .geodesic(true)
-        overviewRouteLine = overviewMap.addPolyline(overviewOptions)
+        overviewRouteLine = overviewMap.addPolyline(
+            PolylineOptions()
+                .addAll(points)
+                .color(0xFF1976D2.toInt())
+                .width(6f)
+                .geodesic(true)
+        )
 
         // 缩略图缩放到全程范围，保证整条路线可见
         binding.overviewMapView.post {
@@ -624,84 +529,6 @@ class RideFragment : Fragment(), LocationSource {
         mainMap.animateCamera(
             CameraUpdateFactory.newLatLngZoom(points.first(), 15f)
         )
-    }
-
-    /** 沿路线铺白色流向箭头，接近主流导航的路线表现 */
-    private fun addRouteArrows(points: List<LatLng>) {
-        routeArrowMarkers.forEach { it.remove() }
-        routeArrowMarkers.clear()
-        val icon = BitmapDescriptorFactory.fromResource(R.drawable.ic_route_arrow)
-        var accumulated = 0.0
-        var previous: LatLng? = null
-        for (point in points) {
-            val prev = previous
-            if (prev == null) {
-                previous = point
-                continue
-            }
-            accumulated += GeoUtils.distance(
-                prev.latitude, prev.longitude, point.latitude, point.longitude
-            )
-            if (accumulated >= 90.0) {
-                accumulated = 0.0
-                routeArrowMarkers.add(
-                    mainMap.addMarker(
-                        MarkerOptions()
-                            .position(point)
-                            .icon(icon)
-                            .anchor(0.5f, 0.5f)
-                            .rotateAngle(bearingDegrees(prev, point))
-                    )
-                )
-            }
-            previous = point
-        }
-    }
-
-    private fun bearingDegrees(a: LatLng, b: LatLng): Float {
-        val lat1 = Math.toRadians(a.latitude)
-        val lat2 = Math.toRadians(b.latitude)
-        val dLng = Math.toRadians(b.longitude - a.longitude)
-        val y = sin(dLng) * cos(lat2)
-        val x = cos(lat1) * sin(lat2) - sin(lat1) * cos(lat2) * cos(dLng)
-        return (Math.toDegrees(atan2(y, x)).toFloat() + 360f) % 360f
-    }
-
-    /** 当前位置的方向扇形：始终指向车头（屏幕上方） */
-    private fun updateConeMarker(latLng: LatLng, bearing: Float) {
-        val icon = BitmapDescriptorFactory.fromResource(R.drawable.ic_nav_cone)
-        if (coneMarker == null) {
-            coneMarker = mainMap.addMarker(
-                MarkerOptions()
-                    .position(latLng)
-                    .icon(icon)
-                    .anchor(0.5f, 0.9f)
-                    .rotateAngle(bearing)
-            )
-        } else {
-            coneMarker?.position = latLng
-            coneMarker?.rotateAngle = bearing
-        }
-    }
-
-    private fun clearNavigationMarkers() {
-        coneMarker?.remove()
-        coneMarker = null
-        routeArrowMarkers.forEach { it.remove() }
-        routeArrowMarkers.clear()
-    }
-
-    private fun speak(text: String) {
-        if (!voiceEnabled || !ttsReady || text.isBlank()) return
-        val now = System.currentTimeMillis()
-        // 同一指令 8 秒内不重复播报，避免定位抖动导致一直念
-        if (text == lastSpokenInstruction && now - lastSpeakAt < 8000L) return
-        lastSpokenInstruction = text
-        lastSpeakAt = now
-        try {
-            textToSpeech?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "ridemap_nav")
-        } catch (_: Exception) {
-        }
     }
 
     /** 骑行结束：弹出本次统计卡，可进入回放 */
@@ -752,8 +579,8 @@ class RideFragment : Fragment(), LocationSource {
     }
 
     private fun updateCurrentMarker(latLng: LatLng) {
-        // 主地图当前位置由高德原生定位图层（蓝色方向箭头）显示，无需自定义 marker
-        val icon = BitmapDescriptorFactory.fromResource(com.hello.ridemap.R.drawable.ic_nav_arrow)
+        // 主地图当前位置由高德原生定位图层（蓝色箭头）唯一显示，这里只更新缩略图
+        val icon = BitmapDescriptorFactory.fromResource(R.drawable.ic_nav_arrow)
         if (overviewMarker == null) {
             overviewMarker = overviewMap.addMarker(
                 MarkerOptions().position(latLng).title("当前位置").icon(icon)
@@ -772,10 +599,16 @@ class RideFragment : Fragment(), LocationSource {
         trackLine = mainMap.addPolyline(
             PolylineOptions()
                 .addAll(points)
-                .color(0xFF388E3C.toInt())
+                .color(0xFF66BB6A.toInt())
                 .width(8f)
                 .geodesic(true)
         )
+    }
+
+    /** 结束导航时清理导航态叠加层（当前已在规划态清除路线，这里只清轨迹） */
+    private fun clearNavigationLayer() {
+        trackLine?.remove()
+        trackLine = null
     }
 
     override fun onResume() {

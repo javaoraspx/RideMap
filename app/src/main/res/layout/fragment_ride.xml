@@ -393,15 +393,6 @@
                 android:textColor="@color/nav_text"
                 android:textSize="24sp"
                 android:textStyle="bold" />
-
-            <ImageButton
-                android:id="@+id/btnMute"
-                android:layout_width="40dp"
-                android:layout_height="40dp"
-                android:background="?attr/selectableItemBackgroundBorderless"
-                android:contentDescription="语音播报"
-                android:src="@drawable/ic_volume"
-                app:tint="@color/nav_text" />
         </LinearLayout>
     </com.google.android.material.card.MaterialCardView>
 
@@ -545,101 +536,6 @@
             </LinearLayout>
         </LinearLayout>
     </com.google.android.material.card.MaterialCardView>
-
-    <!-- 左侧竖排工具：3D/2D、语音 -->
-    <LinearLayout
-        android:id="@+id/navSideActions"
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:layout_gravity="bottom|start"
-        android:layout_marginStart="12dp"
-        android:layout_marginBottom="200dp"
-        android:orientation="vertical"
-        android:visibility="gone">
-
-        <com.google.android.material.card.MaterialCardView
-            android:id="@+id/btnMapMode"
-            android:layout_width="58dp"
-            android:layout_height="64dp"
-            app:cardCornerRadius="14dp"
-            app:cardElevation="8dp"
-            app:cardBackgroundColor="@color/nav_panel_bg"
-            app:strokeColor="@color/nav_panel_stroke"
-            app:strokeWidth="1dp">
-
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="match_parent"
-                android:gravity="center"
-                android:orientation="vertical">
-
-                <TextView
-                    android:id="@+id/tvMapMode"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="@string/map_3d"
-                    android:textColor="@color/nav_accent"
-                    android:textSize="16sp"
-                    android:textStyle="bold" />
-
-                <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="@string/lane_level"
-                    android:textColor="@color/nav_text_secondary"
-                    android:textSize="10sp" />
-            </LinearLayout>
-        </com.google.android.material.card.MaterialCardView>
-
-        <com.google.android.material.card.MaterialCardView
-            android:id="@+id/btnVoice"
-            android:layout_width="58dp"
-            android:layout_height="64dp"
-            android:layout_marginTop="8dp"
-            app:cardCornerRadius="14dp"
-            app:cardElevation="8dp"
-            app:cardBackgroundColor="@color/nav_panel_bg"
-            app:strokeColor="@color/nav_panel_stroke"
-            app:strokeWidth="1dp">
-
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="match_parent"
-                android:gravity="center"
-                android:orientation="vertical">
-
-                <ImageView
-                    android:id="@+id/ivVoice"
-                    android:layout_width="24dp"
-                    android:layout_height="24dp"
-                    android:src="@drawable/ic_volume"
-                    app:tint="@color/nav_accent" />
-
-                <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="@string/voice_broadcast"
-                    android:textColor="@color/nav_text_secondary"
-                    android:textSize="10sp" />
-            </LinearLayout>
-        </com.google.android.material.card.MaterialCardView>
-    </LinearLayout>
-
-    <!-- 罗盘：车头朝上 / 正北朝上 -->
-    <com.google.android.material.floatingactionbutton.FloatingActionButton
-        android:id="@+id/btnCompass"
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:layout_gravity="top|end"
-        android:layout_marginTop="246dp"
-        android:layout_marginEnd="16dp"
-        android:contentDescription="切换地图方向"
-        android:visibility="gone"
-        app:backgroundTint="@color/nav_panel_bg"
-        app:srcCompat="@drawable/ic_compass"
-        app:tint="@color/nav_accent"
-        app:fabSize="mini"
-        app:elevation="8dp" />
 
     <!-- 底部操作栏：醒目的结束骑行按钮 + 行程摘要 + 路线步骤 -->
     <com.google.android.material.card.MaterialCardView
