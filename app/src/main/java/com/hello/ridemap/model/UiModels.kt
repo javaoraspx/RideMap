@@ -38,3 +38,12 @@ data class NavInstruction(
     val road: String,
     val nextText: String
 )
+
+/** 一次骑行结束后的统计数据 */
+data class RideSummary(
+    val recordId: Long,
+    val distanceMeters: Double,
+    val durationSeconds: Long,
+    val avgSpeedKmh: Float,
+    val maxSpeedKmh: Float
+)

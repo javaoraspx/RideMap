@@ -35,7 +35,8 @@ class HistoryAdapter(
         holder.binding.tvTitle.text = "前往 ${item.destination}"
         holder.binding.tvSummary.text = "${fmt.format(Date(item.startTime))} · " +
             "${GeoUtils.formatDistance(item.distanceMeters)} km · " +
-            GeoUtils.formatDuration(item.durationMillis / 1000)
+            "${GeoUtils.formatDuration(item.durationMillis / 1000)} · " +
+            "均速 ${item.avgSpeedKmh.toInt()} km/h"
         holder.itemView.setOnClickListener { onClick(item) }
         holder.binding.btnDelete.setOnClickListener { onDelete(item) }
     }

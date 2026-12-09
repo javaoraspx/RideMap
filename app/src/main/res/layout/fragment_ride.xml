@@ -13,6 +13,7 @@
 
     <!-- ==================== 规划态 UI ==================== -->
 
+    <!-- 顶部搜索栏 + 状态徽标 -->
     <com.google.android.material.card.MaterialCardView
         android:id="@+id/searchCard"
         android:layout_width="match_parent"
@@ -81,6 +82,24 @@
         </LinearLayout>
     </com.google.android.material.card.MaterialCardView>
 
+    <!-- 规划态状态条：未开始 / 路线已就绪 -->
+    <TextView
+        android:id="@+id/tvPlanStatus"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="top|start"
+        android:layout_marginStart="16dp"
+        android:layout_marginTop="76dp"
+        android:background="@drawable/bg_status_pill"
+        android:paddingStart="12dp"
+        android:paddingEnd="12dp"
+        android:paddingTop="6dp"
+        android:paddingBottom="6dp"
+        android:text="@string/status_idle"
+        android:textColor="@color/text_primary"
+        android:textSize="12sp"
+        android:textStyle="bold" />
+
     <androidx.recyclerview.widget.RecyclerView
         android:id="@+id/recyclerPoi"
         android:layout_width="match_parent"
@@ -93,12 +112,13 @@
         android:elevation="8dp"
         android:visibility="gone" />
 
+    <!-- 全程预览：位置在右侧中部，避开顶部状态条，导航态也遵守开关 -->
     <com.google.android.material.card.MaterialCardView
         android:id="@+id/overviewCard"
         android:layout_width="132dp"
         android:layout_height="148dp"
         android:layout_gravity="top|end"
-        android:layout_marginTop="76dp"
+        android:layout_marginTop="120dp"
         android:layout_marginEnd="12dp"
         app:cardCornerRadius="16dp"
         app:cardElevation="6dp"
@@ -129,12 +149,13 @@
         </LinearLayout>
     </com.google.android.material.card.MaterialCardView>
 
+    <!-- 规划态数据卡：速度/里程/时长 + 历史入口 -->
     <com.google.android.material.card.MaterialCardView
         android:id="@+id/dataCard"
         android:layout_width="120dp"
         android:layout_height="wrap_content"
         android:layout_gravity="top|end"
-        android:layout_marginTop="232dp"
+        android:layout_marginTop="276dp"
         android:layout_marginEnd="12dp"
         app:cardCornerRadius="16dp"
         app:cardElevation="6dp"
@@ -231,6 +252,7 @@
         </LinearLayout>
     </com.google.android.material.card.MaterialCardView>
 
+    <!-- 规划态底部栏：目的地 + 醒目的开始骑行按钮 -->
     <com.google.android.material.card.MaterialCardView
         android:id="@+id/planBottomBar"
         android:layout_width="match_parent"
@@ -261,29 +283,83 @@
                 android:maxLines="2"
                 android:text="@string/guidance"
                 android:textColor="@color/text_primary"
-                android:textSize="15sp"
+                android:textSize="14sp"
                 android:textStyle="bold" />
 
-            <com.google.android.material.floatingactionbutton.FloatingActionButton
+            <Button
                 android:id="@+id/btnRide"
                 android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginStart="12dp"
-                android:contentDescription="@string/start_ride"
-                app:srcCompat="@drawable/ic_play"
-                app:tint="@color/white" />
+                android:layout_height="48dp"
+                android:layout_marginStart="10dp"
+                android:drawableStart="@drawable/ic_play"
+                android:drawablePadding="6dp"
+                android:minWidth="132dp"
+                android:text="@string/start_ride"
+                android:textSize="15sp" />
         </LinearLayout>
     </com.google.android.material.card.MaterialCardView>
 
     <!-- ==================== 导航态 UI（骑行中） ==================== -->
 
-    <!-- 顶部状态卡：转向指令 / 定位提示 -->
+    <!-- 状态条：明确"骑行中" + GPS 状态 -->
+    <com.google.android.material.card.MaterialCardView
+        android:id="@+id/navStatusBar"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginStart="12dp"
+        android:layout_marginTop="12dp"
+        android:layout_marginEnd="12dp"
+        android:visibility="gone"
+        app:cardCornerRadius="16dp"
+        app:cardElevation="8dp"
+        app:cardBackgroundColor="@color/nav_panel_bg"
+        app:strokeColor="@color/nav_panel_stroke"
+        app:strokeWidth="1dp">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingStart="14dp"
+            android:paddingTop="8dp"
+            android:paddingEnd="8dp"
+            android:paddingBottom="8dp">
+
+            <View
+                android:id="@+id/viewStatusDot"
+                android:layout_width="10dp"
+                android:layout_height="10dp"
+                android:background="@drawable/bg_dot_recording" />
+
+            <TextView
+                android:id="@+id/tvNavState"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="8dp"
+                android:layout_weight="1"
+                android:text="@string/status_riding"
+                android:textColor="@color/nav_text"
+                android:textSize="15sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/tvGpsState"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="@string/gps_good"
+                android:textColor="@color/nav_accent"
+                android:textSize="12sp" />
+        </LinearLayout>
+    </com.google.android.material.card.MaterialCardView>
+
+    <!-- 顶部转向指令卡 -->
     <com.google.android.material.card.MaterialCardView
         android:id="@+id/navStatusCard"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginStart="12dp"
-        android:layout_marginTop="12dp"
+        android:layout_marginTop="62dp"
         android:layout_marginEnd="12dp"
         android:visibility="gone"
         app:cardCornerRadius="22dp"
@@ -329,13 +405,13 @@
         </LinearLayout>
     </com.google.android.material.card.MaterialCardView>
 
-    <!-- 数据胶囊：速度 / 均速 / 已骑行 / 已用时 -->
+    <!-- 数据胶囊：速度 / 均速 / 最高速 / 已用时 -->
     <com.google.android.material.card.MaterialCardView
         android:id="@+id/navStatsBar"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginStart="12dp"
-        android:layout_marginTop="92dp"
+        android:layout_marginTop="164dp"
         android:layout_marginEnd="12dp"
         android:visibility="gone"
         app:cardCornerRadius="24dp"
@@ -378,8 +454,8 @@
             <View
                 android:layout_width="1dp"
                 android:layout_height="36dp"
-                android:layout_marginStart="8dp"
-                android:layout_marginEnd="8dp"
+                android:layout_marginStart="6dp"
+                android:layout_marginEnd="6dp"
                 android:background="#33FFFFFF" />
 
             <LinearLayout
@@ -395,7 +471,7 @@
                     android:layout_height="wrap_content"
                     android:text="0"
                     android:textColor="@color/nav_text"
-                    android:textSize="20sp"
+                    android:textSize="19sp"
                     android:textStyle="bold" />
 
                 <TextView
@@ -409,8 +485,8 @@
             <View
                 android:layout_width="1dp"
                 android:layout_height="36dp"
-                android:layout_marginStart="8dp"
-                android:layout_marginEnd="8dp"
+                android:layout_marginStart="6dp"
+                android:layout_marginEnd="6dp"
                 android:background="#33FFFFFF" />
 
             <LinearLayout
@@ -421,18 +497,18 @@
                 android:orientation="vertical">
 
                 <TextView
-                    android:id="@+id/tvNavRidden"
+                    android:id="@+id/tvNavMax"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:text="0"
                     android:textColor="@color/nav_text"
-                    android:textSize="20sp"
+                    android:textSize="19sp"
                     android:textStyle="bold" />
 
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="@string/ridden_meters"
+                    android:text="@string/max_speed"
                     android:textColor="@color/nav_text_secondary"
                     android:textSize="11sp" />
             </LinearLayout>
@@ -440,8 +516,8 @@
             <View
                 android:layout_width="1dp"
                 android:layout_height="36dp"
-                android:layout_marginStart="8dp"
-                android:layout_marginEnd="8dp"
+                android:layout_marginStart="6dp"
+                android:layout_marginEnd="6dp"
                 android:background="#33FFFFFF" />
 
             <LinearLayout
@@ -457,7 +533,7 @@
                     android:layout_height="wrap_content"
                     android:text="00:00"
                     android:textColor="@color/nav_text"
-                    android:textSize="20sp"
+                    android:textSize="19sp"
                     android:textStyle="bold" />
 
                 <TextView
@@ -470,14 +546,14 @@
         </LinearLayout>
     </com.google.android.material.card.MaterialCardView>
 
-    <!-- 左侧竖排工具：地图模式 / 语音播报 -->
+    <!-- 左侧竖排工具：3D/2D、语音 -->
     <LinearLayout
         android:id="@+id/navSideActions"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_gravity="bottom|start"
         android:layout_marginStart="12dp"
-        android:layout_marginBottom="196dp"
+        android:layout_marginBottom="200dp"
         android:orientation="vertical"
         android:visibility="gone">
 
@@ -555,7 +631,7 @@
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_gravity="top|end"
-        android:layout_marginTop="180dp"
+        android:layout_marginTop="246dp"
         android:layout_marginEnd="16dp"
         android:contentDescription="切换地图方向"
         android:visibility="gone"
@@ -565,7 +641,7 @@
         app:fabSize="mini"
         app:elevation="8dp" />
 
-    <!-- 底部操作栏：结束 / 行程摘要 / 路线步骤 -->
+    <!-- 底部操作栏：醒目的结束骑行按钮 + 行程摘要 + 路线步骤 -->
     <com.google.android.material.card.MaterialCardView
         android:id="@+id/navBottomCard"
         android:layout_width="match_parent"
@@ -588,14 +664,17 @@
             android:orientation="horizontal"
             android:padding="12dp">
 
-            <ImageButton
+            <Button
                 android:id="@+id/btnCloseNav"
-                android:layout_width="48dp"
+                android:layout_width="wrap_content"
                 android:layout_height="48dp"
-                android:background="?attr/selectableItemBackgroundBorderless"
-                android:contentDescription="@string/stop_ride"
-                android:src="@drawable/ic_close"
-                app:tint="#FFFF5252" />
+                android:drawableStart="@drawable/ic_close"
+                android:drawablePadding="6dp"
+                android:minWidth="120dp"
+                android:text="@string/stop_ride"
+                android:textColor="@color/white"
+                android:textSize="14sp"
+                app:backgroundTint="@color/nav_stop" />
 
             <TextView
                 android:id="@+id/tvNavSummary"
@@ -606,7 +685,7 @@
                 android:maxLines="2"
                 android:text=""
                 android:textColor="@color/nav_accent"
-                android:textSize="20sp"
+                android:textSize="16sp"
                 android:textStyle="bold" />
 
             <ImageButton

@@ -19,6 +19,7 @@ import com.hello.ridemap.model.NavInstruction
 import com.hello.ridemap.model.RideRecord
 import com.hello.ridemap.model.RouteInfo
 import com.hello.ridemap.model.RouteStepInfo
+import com.hello.ridemap.model.RideSummary
 import com.hello.ridemap.model.TrackPoint
 import com.hello.ridemap.util.GeoUtils
 import kotlinx.coroutines.Job
@@ -87,12 +88,24 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val _avgSpeed = MutableStateFlow(0f)
     val avgSpeed: StateFlow<Float> = _avgSpeed.asStateFlow()
 
+    /** 本次最高速度 km/h */
+    private val _maxSpeed = MutableStateFlow(0f)
+    val maxSpeed: StateFlow<Float> = _maxSpeed.asStateFlow()
+
+    /** 是否已到达目的地 */
+    private val _arrived = MutableStateFlow(false)
+    val arrived: StateFlow<Boolean> = _arrived.asStateFlow()
+
     /** 定位精度差，需要提示到室外 */
     private val _poorGps = MutableStateFlow(false)
     val poorGps: StateFlow<Boolean> = _poorGps.asStateFlow()
 
     private val _toast = MutableSharedFlow<String>(extraBufferCapacity = 8)
     val toast: SharedFlow<String> = _toast.asSharedFlow()
+
+    /** 骑行结束统计事件（供界面弹出统计卡） */
+    private val _rideSummary = MutableSharedFlow<RideSummary>(extraBufferCapacity = 2)
+    val rideSummary: SharedFlow<RideSummary> = _rideSummary.asSharedFlow()
 
     private val _searching = MutableStateFlow(false)
     val searching: StateFlow<Boolean> = _searching.asStateFlow()
@@ -102,6 +115,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private var timerJob: Job? = null
     private var rideStartTime = 0L
     private var smoothedSpeed = 0f
+    private var arrivalAnnounced = false
 
     init {
         viewModelScope.launch {
@@ -247,7 +261,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         smoothedSpeed = 0f
         _speed.value = 0f
         _avgSpeed.value = 0f
+        _maxSpeed.value = 0f
         _poorGps.value = false
+        _arrived.value = false
+        arrivalAnnounced = false
         _durationSeconds.value = 0L
         _distanceMeters.value = 0.0
         _route.value?.let {
@@ -281,6 +298,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         timerJob = null
 
         val distance = _distanceMeters.value
+        val durationSec = (System.currentTimeMillis() - rideStartTime) / 1000
+        val avg = if (durationSec > 0) (distance / durationSec * 3.6).toFloat() else 0f
+        val max = _maxSpeed.value
+
         if (trackPoints.size < 2 || distance < 10.0) {
             _toast.tryEmit("距离过短，本次未保存")
             return
@@ -291,17 +312,21 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val record = RideRecord(
             startTime = rideStartTime,
             endTime = System.currentTimeMillis(),
-            durationMillis = _durationSeconds.value * 1000,
+            durationMillis = durationSec * 1000,
             distanceMeters = distance,
             startLat = first.lat,
             startLng = first.lng,
             endLat = last.lat,
             endLng = last.lng,
-            destination = dest?.name ?: "未命名目的地"
+            destination = dest?.name ?: "未命名目的地",
+            maxSpeedKmh = max,
+            avgSpeedKmh = avg
         )
         viewModelScope.launch {
-            repository.saveRide(record, trackPoints)
-            _toast.tryEmit("骑行记录已保存")
+            val id = repository.saveRide(record, trackPoints)
+            _rideSummary.tryEmit(
+                RideSummary(id, distance, durationSec, avg, max)
+            )
         }
     }
 
@@ -335,6 +360,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val speedKmh = (sample.speed * 3.6f).coerceIn(0f, 120f)
         smoothedSpeed = if (smoothedSpeed == 0f) speedKmh else smoothedSpeed * 0.7f + speedKmh * 0.3f
         _speed.value = smoothedSpeed
+        if (smoothedSpeed > _maxSpeed.value) _maxSpeed.value = smoothedSpeed
         val elapsedSec = _durationSeconds.value
         if (elapsedSec > 0) {
             _avgSpeed.value = (_distanceMeters.value / elapsedSec * 3.6).toFloat()
@@ -421,6 +447,22 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         _remainSeconds.value = estimate.coerceAtLeast(0)
 
         _remainMeters.value = remaining
+
+        // 到达检测：距终点 30 米内播报一次「已到达」
+        if (remaining <= 30.0 && !arrivalAnnounced) {
+            arrivalAnnounced = true
+            _arrived.value = true
+            _navInstruction.value = NavInstruction(
+                maneuver = Maneuver.ARRIVE,
+                distanceMeters = 0,
+                actionText = "已到达目的地",
+                road = _destination.value?.name.orEmpty(),
+                nextText = "本次骑行 ${GeoUtils.formatDistance(_distanceMeters.value)} km"
+            )
+            _toast.tryEmit("已到达目的地")
+            return
+        }
+
         _guidance.value = "剩余 ${GeoUtils.formatDistance(remaining)} km"
     }
 

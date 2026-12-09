@@ -74,4 +74,19 @@
     <string name="voice_on">语音播报已开启</string>
     <string name="voice_off">语音播报已关闭</string>
     <string name="route_steps">路线步骤</string>
+    <string name="max_speed">最高速</string>
+    <string name="status_idle">● 未开始 · 搜索目的地</string>
+    <string name="status_ready">● 路线已就绪 · 点开始骑行</string>
+    <string name="status_riding">● 骑行中 · 正在记录</string>
+    <string name="status_arrived">● 已到达目的地</string>
+    <string name="gps_good">GPS 良好</string>
+    <string name="gps_weak">GPS 弱 · 请到室外</string>
+    <string name="ride_finish_title">本次骑行完成</string>
+    <string name="replay">回放轨迹</string>
+    <string name="finish">完成</string>
+    <string name="replay_play">播放</string>
+    <string name="replay_pause">暂停</string>
+    <string name="replay_speed">倍速</string>
+    <string name="avg_speed_label">平均时速</string>
+    <string name="max_speed_label">最高时速</string>
 </resources>

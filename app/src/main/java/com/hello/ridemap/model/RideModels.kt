@@ -17,7 +17,11 @@ data class RideRecord(
     val startLng: Double,
     val endLat: Double,
     val endLng: Double,
-    val destination: String
+    val destination: String,
+    /** 本次最高时速 km/h */
+    val maxSpeedKmh: Float = 0f,
+    /** 本次平均时速 km/h */
+    val avgSpeedKmh: Float = 0f
 )
 
 /** 骑行过程中的单个定位点 */

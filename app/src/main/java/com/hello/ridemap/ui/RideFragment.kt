@@ -103,11 +103,10 @@ class RideFragment : Fragment(), LocationSource {
         applyDisplaySettings()
     }
 
-    /** 应用显示设置：全程预览开关（骑行导航时强制隐藏） */
+    /** 应用显示设置：全程预览开关（规划态与导航态都生效） */
     private fun applyDisplaySettings() {
-        val riding = ::viewModel.isInitialized && viewModel.riding.value
         binding.overviewCard.visibility =
-            if (!riding && AppPrefs.showOverview(requireContext())) View.VISIBLE else View.GONE
+            if (AppPrefs.showOverview(requireContext())) View.VISIBLE else View.GONE
     }
 
     /** 收起软键盘并放弃输入框焦点 */
@@ -305,15 +304,20 @@ class RideFragment : Fragment(), LocationSource {
         binding.searchCard.visibility = if (active) View.GONE else View.VISIBLE
         binding.planBottomBar.visibility = if (active) View.GONE else View.VISIBLE
         binding.dataCard.visibility = if (active) View.GONE else View.VISIBLE
+        binding.tvPlanStatus.visibility = if (active) View.GONE else View.VISIBLE
+
+        binding.navStatusBar.visibility = if (active) View.VISIBLE else View.GONE
         binding.navStatusCard.visibility = if (active) View.VISIBLE else View.GONE
         binding.navStatsBar.visibility = if (active) View.VISIBLE else View.GONE
         binding.navSideActions.visibility = if (active) View.VISIBLE else View.GONE
         binding.navBottomCard.visibility = if (active) View.VISIBLE else View.GONE
         binding.btnCompass.visibility = if (active) View.VISIBLE else View.GONE
+
         binding.recyclerPoi.visibility =
             if (active || viewModel.poiList.value.isEmpty()) View.GONE else View.VISIBLE
+        // 全程预览：两种状态都遵守设置开关
         binding.overviewCard.visibility =
-            if (!active && AppPrefs.showOverview(requireContext())) View.VISIBLE else View.GONE
+            if (AppPrefs.showOverview(requireContext())) View.VISIBLE else View.GONE
     }
 
     /** 罗盘点击：正北朝上 <-> 车头朝上 */
@@ -346,8 +350,20 @@ class RideFragment : Fragment(), LocationSource {
         ).show()
     }
 
-    /** 顶部状态：定位差时提示去室外，否则显示转向指令 */
+    /** 顶部状态：状态条 + 定位质量 + 转向指令 */
     private fun updateNavStatus() {
+        // 骑行状态条：到达后切换文案与指示点颜色
+        if (viewModel.arrived.value) {
+            binding.tvNavState.text = getString(R.string.status_arrived)
+            binding.viewStatusDot.setBackgroundResource(R.drawable.bg_dot_arrived)
+        } else {
+            binding.tvNavState.text = getString(R.string.status_riding)
+            binding.viewStatusDot.setBackgroundResource(R.drawable.bg_dot_recording)
+        }
+        binding.tvGpsState.text = getString(
+            if (viewModel.poorGps.value) R.string.gps_weak else R.string.gps_good
+        )
+
         if (viewModel.poorGps.value) {
             binding.tvNavStatus.text = getString(R.string.outdoor_tip)
             binding.ivNavStatusIcon.setImageResource(R.drawable.ic_nav_arrow)
@@ -358,12 +374,7 @@ class RideFragment : Fragment(), LocationSource {
             binding.tvNavStatus.text = getString(R.string.nav_ready)
             return
         }
-        val distance = if (info.distanceMeters >= 1000) {
-            String.format(Locale.getDefault(), "%.1f 公里", info.distanceMeters / 1000f)
-        } else {
-            "${info.distanceMeters} 米"
-        }
-        binding.tvNavStatus.text = "$distance 后${info.actionText}\n${info.nextText}"
+        // 图标：转向 / 到达
         binding.ivNavStatusIcon.setImageResource(
             when (info.maneuver) {
                 Maneuver.TURN_LEFT -> R.drawable.ic_turn_left
@@ -373,6 +384,16 @@ class RideFragment : Fragment(), LocationSource {
                 Maneuver.STRAIGHT, Maneuver.DEPART -> R.drawable.ic_nav_arrow
             }
         )
+        if (viewModel.arrived.value) {
+            binding.tvNavStatus.text = "${info.actionText}\n${info.nextText}"
+            return
+        }
+        val distance = if (info.distanceMeters >= 1000) {
+            String.format(Locale.getDefault(), "%.1f 公里", info.distanceMeters / 1000f)
+        } else {
+            "${info.distanceMeters} 米"
+        }
+        binding.tvNavStatus.text = "$distance 后${info.actionText}\n${info.nextText}"
         speak("前方$distance${info.actionText}")
     }
 
@@ -409,7 +430,11 @@ class RideFragment : Fragment(), LocationSource {
                 }
                 launch {
                     viewModel.route.collect { info ->
-                        if (info == null) return@collect
+                        if (info == null) {
+                            binding.tvPlanStatus.text = getString(R.string.status_idle)
+                            return@collect
+                        }
+                        binding.tvPlanStatus.text = getString(R.string.status_ready)
                         drawRoute(info.points)
                     }
                 }
@@ -439,6 +464,15 @@ class RideFragment : Fragment(), LocationSource {
                     viewModel.avgSpeed.collect { binding.tvNavAvg.text = it.toInt().toString() }
                 }
                 launch {
+                    viewModel.maxSpeed.collect { binding.tvNavMax.text = it.toInt().toString() }
+                }
+                launch {
+                    viewModel.arrived.collect { updateNavStatus() }
+                }
+                launch {
+                    viewModel.rideSummary.collect { showRideSummary(it) }
+                }
+                launch {
                     viewModel.durationSeconds.collect {
                         binding.tvDuration.text = GeoUtils.formatDuration(it)
                         binding.tvNavElapsed.text = GeoUtils.formatDuration(it)
@@ -447,7 +481,6 @@ class RideFragment : Fragment(), LocationSource {
                 launch {
                     viewModel.distanceMeters.collect {
                         binding.tvDistance.text = GeoUtils.formatDistance(it)
-                        binding.tvNavRidden.text = it.toInt().toString()
                     }
                 }
                 launch {
@@ -472,10 +505,9 @@ class RideFragment : Fragment(), LocationSource {
                 }
                 launch {
                     viewModel.riding.collect { riding ->
-                        binding.btnRide.setImageResource(
-                            if (riding) com.hello.ridemap.R.drawable.ic_stop
-                            else com.hello.ridemap.R.drawable.ic_play
-                        )
+                        // 规划态主按钮：开始骑行；导航态另有结束按钮
+                        binding.btnRide.visibility =
+                            if (riding) View.GONE else View.VISIBLE
                     }
                 }
                 launch {
@@ -596,6 +628,35 @@ class RideFragment : Fragment(), LocationSource {
             textToSpeech?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "ridemap_nav")
         } catch (_: Exception) {
         }
+    }
+
+    /** 骑行结束：弹出本次统计卡，可进入回放 */
+    private fun showRideSummary(summary: com.hello.ridemap.model.RideSummary) {
+        val view = layoutInflater.inflate(R.layout.dialog_ride_summary, null)
+        view.findViewById<android.widget.TextView>(R.id.tvTotalDistance).text =
+            String.format(Locale.getDefault(), "%.2f", summary.distanceMeters / 1000.0)
+        view.findViewById<android.widget.TextView>(R.id.tvTotalDuration).text =
+            GeoUtils.formatDuration(summary.durationSeconds)
+        view.findViewById<android.widget.TextView>(R.id.tvAvgSpeed).text =
+            summary.avgSpeedKmh.toInt().toString()
+        view.findViewById<android.widget.TextView>(R.id.tvMaxSpeed).text =
+            summary.maxSpeedKmh.toInt().toString()
+        view.findViewById<android.widget.Button>(R.id.btnReplay).setOnClickListener {
+            openReplay(summary.recordId)
+        }
+        AlertDialog.Builder(requireContext())
+            .setView(view)
+            .setCancelable(false)
+            .setNegativeButton(R.string.finish, null)
+            .show()
+    }
+
+    /** 打开历史详情（回放轨迹） */
+    private fun openReplay(recordId: Long) {
+        parentFragmentManager.beginTransaction()
+            .replace(R.id.container, RideDetailFragment.newInstance(recordId))
+            .addToBackStack(null)
+            .commit()
     }
 
     private fun showRouteSteps() {
