@@ -18,6 +18,16 @@ object GeoUtils {
         return 2 * EARTH_RADIUS_M * atan2(sqrt(a), sqrt(1 - a))
     }
 
+    /** 从 a 指向 b 的方位角（0=正北，顺时针，0..360） */
+    fun bearing(aLat: Double, aLng: Double, bLat: Double, bLng: Double): Float {
+        val lat1 = Math.toRadians(aLat)
+        val lat2 = Math.toRadians(bLat)
+        val dLng = Math.toRadians(bLng - aLng)
+        val y = sin(dLng) * cos(lat2)
+        val x = cos(lat1) * sin(lat2) - sin(lat1) * cos(lat2) * cos(dLng)
+        return (Math.toDegrees(atan2(y, x)).toFloat() + 360f) % 360f
+    }
+
     /** 秒 → HH:MM:SS 或 MM:SS */
     fun formatDuration(seconds: Long): String {
         val h = seconds / 3600

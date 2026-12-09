@@ -54,6 +54,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val _bearing = MutableStateFlow(0f)
     val bearing: StateFlow<Float> = _bearing.asStateFlow()
 
+    /** 导航朝向：移动中用车头方向，静止时沿路线前进方向（实现"线路朝前"） */
+    private val _navigationBearing = MutableStateFlow(0f)
+    val navigationBearing: StateFlow<Float> = _navigationBearing.asStateFlow()
+
+    /** 当前定位精度（米），供界面显示真实 GPS 质量 */
+    private val _accuracy = MutableStateFlow(0f)
+    val accuracy: StateFlow<Float> = _accuracy.asStateFlow()
+
     private val _speed = MutableStateFlow(0f)
     val speed: StateFlow<Float> = _speed.asStateFlow()
 
@@ -270,6 +278,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         _route.value?.let {
             _remainSeconds.value = it.durationSeconds
             _remainMeters.value = it.distanceMeters.toDouble()
+            // 出发瞬间即让地图沿路线方向朝前，避免静止时朝北分不清左右
+            val heading = routeHeadingAt(it.points, 0)
+            if (heading != null) _navigationBearing.value = heading
         }
         rideStartTime = System.currentTimeMillis()
         _riding.value = true
@@ -339,6 +350,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         _currentLatLng.value = here
         if (sample.city.isNotBlank()) _currentCity.value = sample.city
         _bearing.value = sample.bearing
+        _accuracy.value = sample.accuracy
         _poorGps.value = sample.accuracy > 60f
 
         if (!_riding.value) return
@@ -411,6 +423,15 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             )
         }
 
+        // 导航朝向：移动中用车头方向（真实 GPS bearing），静止/低速时沿路线前方朝前
+        val currentSpeed = _speed.value
+        val routeHeading = routeHeadingAt(info.points, nearest)
+        if (currentSpeed >= 1.5f && _bearing.value in 0f..360f) {
+            _navigationBearing.value = _bearing.value
+        } else if (routeHeading != null) {
+            _navigationBearing.value = routeHeading
+        }
+
         val stepIndex = info.steps.indexOfFirst { nearest in it.startIndex..it.endIndex }
             .let { if (it >= 0) it else 0 }
         val step = info.steps.getOrNull(stepIndex)
@@ -473,6 +494,17 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
 
         _guidance.value = "剩余 ${GeoUtils.formatDistance(remaining)} km"
+    }
+
+    /** 取路线在 index 处向前看若干点的方向角；不足则顺延到末点，无法计算返回 null */
+    private fun routeHeadingAt(points: List<LatLng>, index: Int): Float? {
+        if (points.size < 2) return null
+        val from = points[index.coerceIn(0, points.size - 1)]
+        var target = index + 4
+        if (target >= points.size) target = points.size - 1
+        if (target == index) return null
+        val to = points[target]
+        return GeoUtils.bearing(from.latitude, from.longitude, to.latitude, to.longitude)
     }
 
     private fun buildInitialInstruction(info: RouteInfo): NavInstruction? {

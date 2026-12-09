@@ -62,11 +62,15 @@ class RideFragment : Fragment(), LocationSource {
     private var coneMarker: Marker? = null
     private val routeArrowMarkers = mutableListOf<Marker>()
     private var textToSpeech: TextToSpeech? = null
+    private var ttsReady = false
     private var voiceEnabled = true
     private var lastSpokenInstruction = ""
+    private var lastSpeakAt = 0L
 
-    // true = 正北朝上（不跟随车头）；false = 车头朝上跟随
+    // true = 正北朝上（地图不旋转）；false = 车头/线路朝上跟随
     private var northUp = false
+    // true = 倾斜俯视（3D）；false = 正俯视（2D）
+    private var tilted = true
 
     // 高德原生定位图层回调，用于把定位点喂给地图（含方向角）
     private var locationListener: LocationSource.OnLocationChangedListener? = null
@@ -98,9 +102,23 @@ class RideFragment : Fragment(), LocationSource {
 
         setupMaps()
         setupViews()
+        setupTts()
         observeState()
         locateOnce()
         applyDisplaySettings()
+    }
+
+    /** 初始化系统语音合成：设置中文，初始化完成后才允许播报 */
+    private fun setupTts() {
+        textToSpeech = TextToSpeech(requireContext().applicationContext) { status ->
+            if (status == TextToSpeech.SUCCESS) {
+                val r = textToSpeech?.setLanguage(Locale.CHINA)
+                ttsReady = r != TextToSpeech.LANG_MISSING_DATA &&
+                    r != TextToSpeech.LANG_NOT_SUPPORTED
+            } else {
+                ttsReady = false
+            }
+        }
     }
 
     /** 应用显示设置：全程预览开关（规划态与导航态都生效） */
@@ -160,11 +178,11 @@ class RideFragment : Fragment(), LocationSource {
             isCompassEnabled = true
             isMyLocationButtonEnabled = false
         }
-        // 原生定位图层：蓝色箭头 + 车头朝上（LOCATION_TYPE_LOCATION_ROTATE）
+        // 原生定位图层：规划态跟随位置不旋转；导航态由 startNavigation 切换为车头朝上
         mainMap.setLocationSource(this)
         mainMap.setMyLocationStyle(
             MyLocationStyle().apply {
-                myLocationType(MyLocationStyle.LOCATION_TYPE_LOCATION_ROTATE)
+                myLocationType(MyLocationStyle.LOCATION_TYPE_FOLLOW)
                 interval(1000L)
                 radiusFillColor(0x3364B5F6.toInt())
                 strokeColor(0xFFFFFFFF.toInt())
@@ -241,11 +259,11 @@ class RideFragment : Fragment(), LocationSource {
         }
 
         binding.btnRide.setOnClickListener { startNavigation() }
-        binding.btnCloseNav.setOnClickListener { stopNavigation() }
+        binding.btnCloseNav.setOnClickListener { confirmStopRide() }
 
-        // 罗盘与 3D/2D 按钮：车头朝上 / 正北朝上 互相切换
+        // 罗盘：车头朝上 / 正北朝上；3D/2D：倾斜俯视 / 正俯视
         binding.btnCompass.setOnClickListener { toggleCompass() }
-        binding.btnMapMode.setOnClickListener { toggleCompass() }
+        binding.btnMapMode.setOnClickListener { toggleTilt() }
         binding.btnSteps.setOnClickListener { showRouteSteps() }
         binding.btnMute.setOnClickListener { toggleVoice() }
         binding.btnVoice.setOnClickListener { toggleVoice() }
@@ -261,27 +279,45 @@ class RideFragment : Fragment(), LocationSource {
         }
     }
 
-    /** 开始导航：收起键盘、隐藏规划态 UI、切到车头朝上并放大地图 */
+    /** 开始导航：收起键盘、隐藏规划态 UI、车头朝上 + 放大俯视，进入"线路朝前" */
     private fun startNavigation() {
         hideKeyboard()
         viewModel.startRide()
         if (!viewModel.riding.value) return
         RideLocationService.start(requireContext())
         northUp = false
+        tilted = true
         mainMap.mapType = com.amap.api.maps.AMap.MAP_TYPE_NIGHT
+        // LOCATION_ROTATE：地图随定位方向旋转，车头（导航朝向）始终朝上
         mainMap.setMyLocationType(MyLocationStyle.LOCATION_TYPE_LOCATION_ROTATE)
-        binding.btnCompass.rotation = 0f
+        val heading = viewModel.navigationBearing.value
+        mainMap.moveCamera(CameraUpdateFactory.changeBearing(heading))
+        binding.btnCompass.rotation = -heading
         binding.tvMapMode.text = getString(R.string.map_3d)
         lastSpokenInstruction = ""
-        textToSpeech = TextToSpeech(requireContext().applicationContext) { status ->
-            if (status != TextToSpeech.SUCCESS) textToSpeech = null
-        }
+        lastSpeakAt = 0L
         viewModel.currentLatLng.value?.let {
-            mainMap.animateCamera(CameraUpdateFactory.newLatLngZoom(it, 17f))
-            updateConeMarker(it, viewModel.bearing.value)
+            // 导航放大 + 倾斜俯视，转弯/直行看得更清楚（骑行无真车道级，用放大俯视替代）
+            mainMap.animateCamera(
+                CameraUpdateFactory.newCameraPosition(
+                    com.amap.api.maps.model.CameraPosition.builder()
+                        .target(it).zoom(19f).tilt(50f).bearing(heading).build()
+                )
+            )
+            updateConeMarker(it, heading)
         }
         setNavigationUi(true)
         updateNavStatus()
+    }
+
+    /** 结束骑行二次确认，防误触 */
+    private fun confirmStopRide() {
+        AlertDialog.Builder(requireContext())
+            .setTitle(R.string.stop_ride_confirm_title)
+            .setMessage(R.string.stop_ride_confirm_msg)
+            .setNegativeButton(android.R.string.cancel, null)
+            .setPositiveButton(R.string.stop_ride) { _, _ -> stopNavigation() }
+            .show()
     }
 
     /** 结束导航：恢复规划态 UI 与正北朝上 */
@@ -290,12 +326,18 @@ class RideFragment : Fragment(), LocationSource {
         viewModel.resetGuidance()
         RideLocationService.stop(requireContext())
         mainMap.mapType = com.amap.api.maps.AMap.MAP_TYPE_NORMAL
-        mainMap.setMyLocationType(MyLocationStyle.LOCATION_TYPE_SHOW)
-        mainMap.moveCamera(CameraUpdateFactory.changeBearing(0f))
+        mainMap.setMyLocationType(MyLocationStyle.LOCATION_TYPE_FOLLOW)
+        mainMap.animateCamera(
+            CameraUpdateFactory.newCameraPosition(
+                com.amap.api.maps.model.CameraPosition.builder()
+                    .target(viewModel.currentLatLng.value ?: mainMap.cameraPosition.target)
+                    .zoom(16f).tilt(0f).bearing(0f).build()
+            )
+        )
         clearNavigationMarkers()
-        textToSpeech?.shutdown()
-        textToSpeech = null
+        // TTS 实例复用，不 shutdown，否则结束一次后语音永久失效
         northUp = false
+        tilted = true
         setNavigationUi(false)
     }
 
@@ -320,21 +362,35 @@ class RideFragment : Fragment(), LocationSource {
             if (AppPrefs.showOverview(requireContext())) View.VISIBLE else View.GONE
     }
 
-    /** 罗盘点击：正北朝上 <-> 车头朝上 */
+    /** 罗盘点击：正北朝上 <-> 车头/线路朝上。两种模式都保持位置跟随，不再卡住地图 */
     private fun toggleCompass() {
         northUp = !northUp
         if (northUp) {
-            mainMap.setMyLocationType(MyLocationStyle.LOCATION_TYPE_SHOW)
+            // 跟随位置但地图不旋转，bearing 归正北
+            mainMap.setMyLocationType(MyLocationStyle.LOCATION_TYPE_FOLLOW)
             mainMap.moveCamera(CameraUpdateFactory.changeBearing(0f))
             binding.btnCompass.rotation = 0f
-            binding.tvMapMode.text = getString(R.string.map_2d)
             Toast.makeText(requireContext(), R.string.north_up, Toast.LENGTH_SHORT).show()
         } else {
+            // 恢复车头朝上：地图随导航朝向旋转
             mainMap.setMyLocationType(MyLocationStyle.LOCATION_TYPE_LOCATION_ROTATE)
-            binding.btnCompass.rotation = -viewModel.bearing.value
-            binding.tvMapMode.text = getString(R.string.map_3d)
+            val heading = viewModel.navigationBearing.value
+            mainMap.moveCamera(CameraUpdateFactory.changeBearing(heading))
+            binding.btnCompass.rotation = -heading
             Toast.makeText(requireContext(), R.string.follow_heading, Toast.LENGTH_SHORT).show()
         }
+    }
+
+    /** 3D/2D 视角按钮：倾斜俯视 <-> 正俯视 */
+    private fun toggleTilt() {
+        tilted = !tilted
+        mainMap.animateCamera(CameraUpdateFactory.changeTilt(if (tilted) 50f else 0f))
+        binding.tvMapMode.text = getString(if (tilted) R.string.map_3d else R.string.map_2d)
+        Toast.makeText(
+            requireContext(),
+            if (tilted) R.string.tilt_3d_on else R.string.tilt_2d_on,
+            Toast.LENGTH_SHORT
+        ).show()
     }
 
     /** 语音播报开关 */
@@ -360,8 +416,10 @@ class RideFragment : Fragment(), LocationSource {
             binding.tvNavState.text = getString(R.string.status_riding)
             binding.viewStatusDot.setBackgroundResource(R.drawable.bg_dot_recording)
         }
+        val accuracy = viewModel.accuracy.value.toInt()
         binding.tvGpsState.text = getString(
-            if (viewModel.poorGps.value) R.string.gps_weak else R.string.gps_good
+            if (viewModel.poorGps.value) R.string.gps_weak_value else R.string.gps_good_value,
+            accuracy
         )
 
         if (viewModel.poorGps.value) {
@@ -386,6 +444,7 @@ class RideFragment : Fragment(), LocationSource {
         )
         if (viewModel.arrived.value) {
             binding.tvNavStatus.text = "${info.actionText}\n${info.nextText}"
+            speak(getString(R.string.arrived_speak))
             return
         }
         val distance = if (info.distanceMeters >= 1000) {
@@ -442,16 +501,17 @@ class RideFragment : Fragment(), LocationSource {
                     viewModel.currentLatLng.collect { latLng ->
                         if (latLng == null) return@collect
                         updateCurrentMarker(latLng)
-                        feedMyLocation(latLng.latitude, latLng.longitude, viewModel.bearing.value)
-                        if (viewModel.riding.value) updateConeMarker(latLng, viewModel.bearing.value)
+                        val heading = viewModel.navigationBearing.value
+                        feedMyLocation(latLng.latitude, latLng.longitude, heading)
+                        if (viewModel.riding.value) updateConeMarker(latLng, heading)
                     }
                 }
                 launch {
-                    viewModel.bearing.collect { bearing ->
+                    viewModel.navigationBearing.collect { heading ->
                         val latLng = viewModel.currentLatLng.value ?: return@collect
-                        feedMyLocation(latLng.latitude, latLng.longitude, bearing)
-                        if (!northUp) binding.btnCompass.rotation = -bearing
-                        if (viewModel.riding.value) updateConeMarker(latLng, bearing)
+                        feedMyLocation(latLng.latitude, latLng.longitude, heading)
+                        if (!northUp) binding.btnCompass.rotation = -heading
+                        if (viewModel.riding.value) updateConeMarker(latLng, heading)
                     }
                 }
                 launch {
@@ -491,6 +551,16 @@ class RideFragment : Fragment(), LocationSource {
                 }
                 launch {
                     viewModel.poorGps.collect { updateNavStatus() }
+                }
+                launch {
+                    viewModel.accuracy.collect { updateNavStatus() }
+                }
+                launch {
+                    viewModel.arrived.collect { arrived ->
+                        if (arrived && viewModel.riding.value) {
+                            speak(getString(R.string.arrived_speak))
+                        }
+                    }
                 }
                 launch {
                     viewModel.remainSeconds.collect { updateNavSummary() }
@@ -622,8 +692,12 @@ class RideFragment : Fragment(), LocationSource {
     }
 
     private fun speak(text: String) {
-        if (!voiceEnabled || text == lastSpokenInstruction) return
+        if (!voiceEnabled || !ttsReady || text.isBlank()) return
+        val now = System.currentTimeMillis()
+        // 同一指令 8 秒内不重复播报，避免定位抖动导致一直念
+        if (text == lastSpokenInstruction && now - lastSpeakAt < 8000L) return
         lastSpokenInstruction = text
+        lastSpeakAt = now
         try {
             textToSpeech?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "ridemap_nav")
         } catch (_: Exception) {

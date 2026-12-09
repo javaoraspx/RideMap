@@ -67,7 +67,7 @@
     <string name="elapsed">已用时</string>
     <string name="map_3d">3D</string>
     <string name="map_2d">2D</string>
-    <string name="lane_level">车道级</string>
+    <string name="lane_level">俯视视角</string>
     <string name="voice_broadcast">播报</string>
     <string name="outdoor_tip">请移动到室外开阔地带</string>
     <string name="nav_ready">路线已就绪，开始骑行</string>
@@ -81,6 +81,13 @@
     <string name="status_arrived">● 已到达目的地</string>
     <string name="gps_good">GPS 良好</string>
     <string name="gps_weak">GPS 弱 · 请到室外</string>
+    <string name="gps_good_value">GPS 良 · ±%1$d m</string>
+    <string name="gps_weak_value">GPS 弱 · ±%1$d m</string>
+    <string name="tilt_3d_on">已切换 3D 俯视</string>
+    <string name="tilt_2d_on">已切换 2D 俯视</string>
+    <string name="arrived_speak">已到达目的地</string>
+    <string name="stop_ride_confirm_title">结束骑行</string>
+    <string name="stop_ride_confirm_msg">确定结束本次骑行并保存记录吗？</string>
     <string name="ride_finish_title">本次骑行完成</string>
     <string name="replay">回放轨迹</string>
     <string name="finish">完成</string>
