@@ -353,9 +353,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             // 过滤跳点：单次位移超过 200 米视为漂移
             if (delta in 0.0..200.0) {
                 _distanceMeters.value += delta
-                val dt = (sample.time - previous.time) / 1000f
+                val dt = ((sample.time - previous.time) / 1000.0).toFloat()
                 if (dt > 0.2f) {
-                    displacementSpeedKmh = (delta / dt * 3.6f).coerceIn(0f, 120f)
+                    displacementSpeedKmh = (delta.toFloat() / dt * 3.6f).coerceIn(0f, 120f)
                 }
             }
         }
