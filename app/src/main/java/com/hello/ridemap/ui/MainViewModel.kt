@@ -300,7 +300,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val distance = _distanceMeters.value
         val durationSec = (System.currentTimeMillis() - rideStartTime) / 1000
         val avg = if (durationSec > 0) (distance / durationSec * 3.6).toFloat() else 0f
-        val max = _maxSpeed.value
+        val max = maxOf(_maxSpeed.value, avg)
 
         if (trackPoints.size < 2 || distance < 10.0) {
             _toast.tryEmit("距离过短，本次未保存")
@@ -347,23 +347,32 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         if (sample.accuracy > 100f) return
 
         val previous = lastSample
+        var displacementSpeedKmh = 0f
         if (previous != null) {
             val delta = GeoUtils.distance(previous.lat, previous.lng, sample.lat, sample.lng)
             // 过滤跳点：单次位移超过 200 米视为漂移
             if (delta in 0.0..200.0) {
                 _distanceMeters.value += delta
+                val dt = (sample.time - previous.time) / 1000f
+                if (dt > 0.2f) {
+                    displacementSpeedKmh = (delta / dt * 3.6f).coerceIn(0f, 120f)
+                }
             }
         }
         lastSample = sample
 
-        // 速度平滑：新采样占 30%，抑制 GPS 抖动
-        val speedKmh = (sample.speed * 3.6f).coerceIn(0f, 120f)
-        smoothedSpeed = if (smoothedSpeed == 0f) speedKmh else smoothedSpeed * 0.7f + speedKmh * 0.3f
+        // 速度来源：高德 speed 与位移推算取较大值（高德在低速时常返回 0）
+        val gpsSpeedKmh = (sample.speed * 3.6f).coerceIn(0f, 120f)
+        val rawSpeed = maxOf(gpsSpeedKmh, displacementSpeedKmh)
+        smoothedSpeed = if (smoothedSpeed == 0f) rawSpeed else smoothedSpeed * 0.7f + rawSpeed * 0.3f
         _speed.value = smoothedSpeed
         if (smoothedSpeed > _maxSpeed.value) _maxSpeed.value = smoothedSpeed
         val elapsedSec = _durationSeconds.value
         if (elapsedSec > 0) {
-            _avgSpeed.value = (_distanceMeters.value / elapsedSec * 3.6).toFloat()
+            val avg = (_distanceMeters.value / elapsedSec * 3.6).toFloat()
+            _avgSpeed.value = avg
+            // 保证最高速不低于均速（低速样本下位移推算更可信）
+            if (avg > _maxSpeed.value) _maxSpeed.value = avg
         }
 
         trackPoints.add(

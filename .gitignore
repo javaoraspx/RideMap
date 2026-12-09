@@ -13,3 +13,5 @@ keys/
 *.jks
 *.keystore
 .workbuddy/
+.tmp/
+.build-log.txt

@@ -641,14 +641,16 @@ class RideFragment : Fragment(), LocationSource {
             summary.avgSpeedKmh.toInt().toString()
         view.findViewById<android.widget.TextView>(R.id.tvMaxSpeed).text =
             summary.maxSpeedKmh.toInt().toString()
-        view.findViewById<android.widget.Button>(R.id.btnReplay).setOnClickListener {
-            openReplay(summary.recordId)
-        }
-        AlertDialog.Builder(requireContext())
+        val dialog = AlertDialog.Builder(requireContext())
             .setView(view)
             .setCancelable(false)
             .setNegativeButton(R.string.finish, null)
-            .show()
+            .create()
+        view.findViewById<android.widget.Button>(R.id.btnReplay).setOnClickListener {
+            dialog.dismiss()
+            openReplay(summary.recordId)
+        }
+        dialog.show()
     }
 
     /** 打开历史详情（回放轨迹） */
